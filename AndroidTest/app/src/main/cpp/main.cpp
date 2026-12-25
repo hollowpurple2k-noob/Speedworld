@@ -1,11 +1,13 @@
 #include <android/log.h>
 #include <android/input.h>
 #include <android/native_window.h>
+#include <android/asset_manager.h>
 #include <android_native_app_glue.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -140,6 +142,12 @@ struct GameState {
     float velocityX = 0.0f, velocityZ = 0.0f;
     float currentElevation = 0.0f, timeOfDay = 9.0f;
     int currentBiome = 1;
+    std::vector<Vertex> originalBodyVertices;
+    std::array<std::vector<Vertex>,4> originalWheelVertices;
+    std::array<Vec3,4> originalWheelCenters{};
+    std::array<float,4> originalWheelRadii{};
+    bool originalVehicleLoaded = false;
+    float wheelRotation = 0.0f;
     std::chrono::steady_clock::time_point previousFrame;
 };
 
@@ -298,6 +306,7 @@ void addCar(std::vector<Vertex>& out, float x, float z, float scale, bool player
 }
 
 #include "open_world.hpp"
+#include "vehicle_model.hpp"
 
 void buildTerrain(std::vector<Vertex>& v) {
     // Broad grass verge with subtle, individually shaded undulations.
@@ -929,6 +938,7 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
 
 void android_main(android_app* app) {
     GameState game;
+    sw::loadOriginalVehicle(game,app->activity?app->activity->assetManager:nullptr);
     app->userData=&game;
     app->onAppCmd=handleCommand;
     app->onInputEvent=handleInput;
