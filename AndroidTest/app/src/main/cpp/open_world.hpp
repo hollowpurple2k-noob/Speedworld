@@ -246,15 +246,17 @@ inline void cityChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colli
     for(int i=-3;i<=3;++i) {
         const float x=CITY_X+i*150.0f;
         if(x>=x0-10&&x<=x0+CHUNK+10) {
-            quadUV(out,{x-8,base+0.18f,CITY_Z-CITY_HALF},{x+8,base+0.18f,CITY_Z-CITY_HALF},
-                   {x+8,base+0.18f,CITY_Z+CITY_HALF},{x-8,base+0.18f,CITY_Z+CITY_HALF},
-                   {0,1,0},0,0,0,1,30,0.55f,0.56f,0.59f);
+            const float za=std::max(CITY_Z-CITY_HALF,z0),zb=std::min(CITY_Z+CITY_HALF,z0+CHUNK);
+            if(zb>za) quadUV(out,{x-8,base+0.18f,za},{x+8,base+0.18f,za},
+                   {x+8,base+0.18f,zb},{x-8,base+0.18f,zb},
+                   {0,1,0},0,0,0,1,(zb-za)/24.0f,0.55f,0.56f,0.59f);
         }
         const float z=CITY_Z+i*150.0f;
         if(z>=z0-10&&z<=z0+CHUNK+10) {
-            quadUV(out,{CITY_X-CITY_HALF,base+0.19f,z-8},{CITY_X+CITY_HALF,base+0.19f,z-8},
-                   {CITY_X+CITY_HALF,base+0.19f,z+8},{CITY_X-CITY_HALF,base+0.19f,z+8},
-                   {0,1,0},0,0,0,24,1,0.55f,0.56f,0.59f);
+            const float xa=std::max(CITY_X-CITY_HALF,x0),xb=std::min(CITY_X+CITY_HALF,x0+CHUNK);
+            if(xb>xa) quadUV(out,{xa,base+0.19f,z-8},{xb,base+0.19f,z-8},
+                   {xb,base+0.19f,z+8},{xa,base+0.19f,z+8},
+                   {0,1,0},0,0,0,(xb-xa)/24.0f,1,0.55f,0.56f,0.59f);
         }
     }
     int idx=0;
@@ -337,10 +339,9 @@ inline void hubChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& collid
 }
 
 inline void airportChunk(std::vector<Vertex>& out,int ci,int cj) {
-    const float x0=ci*CHUNK,z0=cj*CHUNK;
-    const float minX=AIRPORT_X-AIRPORT_HALF_LENGTH-180,maxX=AIRPORT_X+AIRPORT_HALF_LENGTH+180;
-    const float minZ=AIRPORT_Z-AIRPORT_HALF_WIDTH-240,maxZ=AIRPORT_Z+AIRPORT_HALF_WIDTH+240;
-    if(x0+CHUNK<minX||x0>maxX||z0+CHUNK<minZ||z0>maxZ) return;
+    const int centreX=static_cast<int>(std::floor(AIRPORT_X/CHUNK));
+    const int centreZ=static_cast<int>(std::floor(AIRPORT_Z/CHUNK));
+    if(ci!=centreX||cj!=centreZ) return;
     const float h=airportBaseHeight();
     quadUV(out,{AIRPORT_X-700,h+0.16f,AIRPORT_Z-25},{AIRPORT_X+700,h+0.16f,AIRPORT_Z-25},
            {AIRPORT_X+700,h+0.16f,AIRPORT_Z+25},{AIRPORT_X-700,h+0.16f,AIRPORT_Z+25},
@@ -405,19 +406,21 @@ inline void vegetationChunk(std::vector<Vertex>& out,std::vector<WorldCollider>&
         const float r1=rnd(seed),r2=rnd(seed),r3=rnd(seed),r4=rnd(seed);
         if(r1<rockDensity[b]) {
             const float s=(b==3||b==5||b==8)&&r4>0.92f?2.2f:0.55f+r4*1.3f;
-            addRock(out,x,z,s);
+            addRockAt(out,x,z,s,h);
+            colliders.push_back({x,z,s*0.9f,s*0.9f});
             continue;
         }
         if(r2<treeDensity[b]) {
             const float scale=0.75f+0.5f*r3;
+            colliders.push_back({x,z,1.8f*scale,1.8f*scale});
             if(b==3||b==4||b==8) {
                 // Arid and volcanic plants use a narrow trunk with sparse branches.
                 box(out,{x,h+2.2f*scale,z},{0.42f*scale,4.4f*scale,0.42f*scale},2,0,0.48f,0.42f,0.30f);
                 box(out,{x+0.75f*scale,h+2.2f*scale,z},{1.65f*scale,0.28f*scale,0.28f*scale},3,0,0.28f,0.38f,0.20f);
-                box(out,{x-0.70f*scale,h+2.8f*scale,z},{1.45f*scale,0.28f*scale,0.28f*scale},3,0,0.28f,0.38f,0.20f);
+                box(out,{x-0.70f*scale,h+2.8f*scale,z},{1.45f*scale,0.28f*scale,0.28f},3,0,0.28f,0.38f,0.20f);
             } else {
                 const float canopy=(b==0||b==2)?1.0f:0.78f;
-                addTree(out,x,z,scale*4.4f*canopy);
+                addTreeAt(out,x,z,scale*4.4f*canopy,h);
             }
         }
     }
