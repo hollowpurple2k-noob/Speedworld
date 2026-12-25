@@ -478,9 +478,27 @@ inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
     glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
     glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
     glUniform1f(game.locTime,game.timeSeconds);
+    const float sunAngle=(game.timeOfDay-6.0f)*PI/12.0f;
+    const Vec3 sunWorld=normalise({std::cos(sunAngle),std::max(0.08f,std::sin(sunAngle)),0.32f});
+    const Vec3 sunView=normalise({view.m[0]*sunWorld.x+view.m[4]*sunWorld.y+view.m[8]*sunWorld.z,
+                                  view.m[1]*sunWorld.x+view.m[5]*sunWorld.y+view.m[9]*sunWorld.z,
+                                  view.m[2]*sunWorld.x+view.m[6]*sunWorld.y+view.m[10]*sunWorld.z});
+    const float daylight=0.48f+0.52f*std::max(0.0f,std::sin(sunAngle));
+    glUniform3f(game.locSunDirection,sunView.x,sunView.y,sunView.z);
+    glUniform3f(game.locSunColour,1.0f,0.76f+0.21f*daylight,0.56f+0.37f*daylight);
     glUniform1i(game.locTexture,0);
+    glUniform1i(game.locNormalTexture,1);
+    glUniform1i(game.locOrmTexture,2);
+    glUniform1i(game.locHeightTexture,3);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,game.atlas);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D,game.normalAtlas?game.normalAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D,game.ormAtlas?game.ormAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D,game.heightAtlas?game.heightAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE0);
     const GLsizei stride=static_cast<GLsizei>(sizeof(Vertex));
     glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(2);
     glEnableVertexAttribArray(3);glEnableVertexAttribArray(4);glEnableVertexAttribArray(5);
