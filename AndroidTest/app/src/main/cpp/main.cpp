@@ -949,7 +949,7 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
 
 void android_main(android_app* app) {
     GameState game;
-    sw::loadOriginalVehicle(game,app->activity?app->activity->assetManager:nullptr);
+    sw::loadOriginalVehicles(game,app->activity?app->activity->assetManager:nullptr);
     app->userData=&game;
     app->onAppCmd=handleCommand;
     app->onInputEvent=handleInput;
