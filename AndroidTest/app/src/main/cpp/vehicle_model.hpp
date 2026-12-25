@@ -11,7 +11,7 @@ inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,Native
         return false;
     }
     const off_t length=AAsset_getLength(asset);
-    if(length<12||length>16*1024*1024) {
+    if(length<12||length>96*1024*1024) {
         AAsset_close(asset);
         LOGE("Vehicle mesh asset has invalid length: %s",assetName);
         return false;
@@ -35,7 +35,7 @@ inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,Native
     uint32_t bodyCount=0,wheelCount=0;
     if(!take(magic,sizeof(magic))||std::memcmp(magic,"SWM1",4)!=0||
        !take(&bodyCount,sizeof(bodyCount))||!take(&wheelCount,sizeof(wheelCount))||
-       bodyCount==0||bodyCount>100000||wheelCount!=4) {
+       bodyCount==0||bodyCount>1000000||wheelCount!=4) {
         LOGE("Vehicle mesh header is invalid: %s",assetName);
         return false;
     }
@@ -50,7 +50,7 @@ inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,Native
         float centre[4]{};
         uint32_t vertexCount=0;
         if(!take(centre,sizeof(centre))||!take(&vertexCount,sizeof(vertexCount))||
-           vertexCount==0||vertexCount>20000) {
+           vertexCount==0||vertexCount>100000) {
             LOGE("Vehicle wheel mesh header is invalid: %s",assetName);
             return false;
         }
@@ -65,6 +65,29 @@ inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,Native
     target.loaded=true;
     LOGI("Loaded original v12 mesh %s: %u body vertices, four wheels",assetName,bodyCount);
     return true;
+}
+
+inline const char* premiumVehicleSlug(int index) {
+    static const char* names[6]={
+        "flagship-luxury-saloon","v12-grand-tourer","mid-engine-supercar",
+        "electric-luxury-fastback","luxury-suv","luxury-crew-cab-pickup"
+    };
+    return index>=0&&index<6?names[index]:names[0];
+}
+
+inline bool loadPremiumVehicle(GameState& game,AAssetManager* manager,int index) {
+    if(!manager||index<0||index>=6) return false;
+    game.premiumVehicle=NativeVehicleMesh{};
+    char path[96]{};
+    std::snprintf(path,sizeof(path),"models/premium_%s.swm",
+                  index==0?"flagship_luxury_saloon":
+                  index==1?"v12_grand_tourer":
+                  index==2?"mid_engine_supercar":
+                  index==3?"electric_luxury_fastback":
+                  index==4?"luxury_suv":"luxury_crew_cab_pickup");
+    const bool ok=readVehicleAsset(manager,path,game.premiumVehicle);
+    if(ok) LOGI("Loaded premium vehicle %s",premiumVehicleSlug(index));
+    return ok;
 }
 
 inline bool loadOriginalVehicles(GameState& game,AAssetManager* manager) {
