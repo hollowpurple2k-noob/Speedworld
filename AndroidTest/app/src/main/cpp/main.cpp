@@ -161,6 +161,7 @@ struct GameState {
     // Open-world simulation state. Speed is metres/second; position is world-space metres.
     GLuint worldVbo = 0;
     std::vector<Vertex> worldVertices;
+    std::vector<Vertex> worldWaterVertices;
     std::vector<WorldCollider> worldColliders;
     int worldChunkX = 999999, worldChunkZ = 999999;
     int worldUploadedChunkX = 999998, worldUploadedChunkZ = 999998;
