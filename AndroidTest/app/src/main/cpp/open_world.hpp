@@ -140,6 +140,20 @@ inline void quadUV(std::vector<Vertex>& out,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 n,
     tri(out,b,c,d,n,mat,u1,v0,u0,v1,u1,v1,cr,cg,cb);
 }
 
+inline void addWorldCollider(GameState& game,float x,float z,float hx,float hz) {
+    game.worldColliders.push_back({x,z,hx,hz});
+}
+inline void addTreeAt(std::vector<Vertex>& out,float x,float z,float size,float ground) {
+    const size_t first=out.size();
+    addTree(out,x,z,size);
+    for(size_t i=first;i<out.size();++i) out[i].py+=ground;
+}
+inline void addRockAt(std::vector<Vertex>& out,float x,float z,float size,float ground) {
+    const size_t first=out.size();
+    addRock(out,x,z,size);
+    for(size_t i=first;i<out.size();++i) out[i].py+=ground;
+}
+
 inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
     const float x0=ci*CHUNK,z0=cj*CHUNK,step=CHUNK/GRID;
     // Pre-sample a 4 m lattice. Each terrain vertex then gets a central-difference
@@ -223,7 +237,7 @@ inline uint32_t nextRand(uint32_t& s) {
 }
 inline float rnd(uint32_t& s) { return static_cast<float>(nextRand(s))/4294967295.0f; }
 
-inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
+inline void cityChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colliders,int ci,int cj) {
     const float x0=ci*CHUNK,z0=cj*CHUNK;
     if(x0+CHUNK<CITY_X-CITY_HALF||x0>CITY_X+CITY_HALF||
        z0+CHUNK<CITY_Z-CITY_HALF||z0>CITY_Z+CITY_HALF) return;
@@ -269,6 +283,7 @@ inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
             const float doorwayWidth=std::min(8.0f,w*0.58f);
             if(!accessible) {
                 box(out,{x,y,z},{w,h,d},7,0,cr,cg,cb);
+                colliders.push_back({x,z,w*0.5f+1.8f,d*0.5f+1.8f});
             } else {
                 const float wall=1.4f,side=(w-doorwayWidth)*0.5f;
                 box(out,{x,base+h-wall*0.5f,z},{w,wall,d},7,0,cr,cg,cb);
@@ -297,7 +312,7 @@ inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
     }
 }
 
-inline void hubChunk(std::vector<Vertex>& out,int ci,int cj) {
+inline void hubChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colliders,int ci,int cj) {
     const float x0=ci*CHUNK,z0=cj*CHUNK;
     const int imin=static_cast<int>(std::floor(x0/1600.0f))-1,imax=static_cast<int>(std::floor((x0+CHUNK)/1600.0f))+1;
     const int jmin=static_cast<int>(std::floor(z0/1600.0f))-1,jmax=static_cast<int>(std::floor((z0+CHUNK)/1600.0f))+1;
@@ -310,6 +325,7 @@ inline void hubChunk(std::vector<Vertex>& out,int ci,int cj) {
         const float h=height(hx,hz);
         if(h<4||h>130||std::abs(height(hx+22,hz)-h)>8||std::abs(height(hx,hz+22)-h)>8) continue;
         box(out,{hx,h+3.3f,hz},{20,6.6f,15},7,0,0.42f,0.46f,0.50f);
+        colliders.push_back({hx,hz,11.0f,9.0f});
         box(out,{hx,h+6.8f,hz},{21,0.55f,16},6,0,0.20f,0.24f,0.28f);
         box(out,{hx,h+2.6f,hz+7.7f},{8,4.9f,0.16f},5,0.18f,0.10f,0.50f,0.68f);
         box(out,{hx,h+1.2f,hz+7.85f},{5.5f,0.22f,0.20f},6,0.75f,0.08f,0.82f,1.0f);
@@ -370,7 +386,7 @@ inline void landmarkChunk(std::vector<Vertex>& out,int ci,int cj) {
     }
 }
 
-inline void vegetationChunk(std::vector<Vertex>& out,int ci,int cj) {
+inline void vegetationChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colliders,int ci,int cj) {
     const float x0=ci*CHUNK,z0=cj*CHUNK;
     const float treeDensity[12]={0.55f,0.12f,0.50f,0.06f,0.10f,0.15f,0.40f,0.30f,0.15f,0.07f,0.14f,0.01f};
     const float rockDensity[12]={0.03f,0.03f,0.04f,0.20f,0.05f,0.20f,0.03f,0.02f,0.35f,0.12f,0.01f,0.05f};
@@ -407,24 +423,27 @@ inline void vegetationChunk(std::vector<Vertex>& out,int ci,int cj) {
     }
 }
 
-inline void buildChunk(std::vector<Vertex>& out,int ci,int cj) {
+inline void buildChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colliders,int ci,int cj) {
     terrainChunk(out,ci,cj);
     roadChunk(out,ci,cj);
-    vegetationChunk(out,ci,cj);
-    cityChunk(out,ci,cj);
-    hubChunk(out,ci,cj);
+    vegetationChunk(out,colliders,ci,cj);
+    cityChunk(out,colliders,ci,cj);
+    hubChunk(out,colliders,ci,cj);
     airportChunk(out,ci,cj);
     landmarkChunk(out,ci,cj);
 }
 inline void rebuildWorld(GameState& game) {
     std::vector<Vertex> mesh;
+    std::vector<WorldCollider> colliders;
     mesh.reserve(700000);
+    colliders.reserve(1800);
     const int cx=static_cast<int>(std::floor(game.worldX/CHUNK));
     const int cz=static_cast<int>(std::floor(game.worldZ/CHUNK));
     for(int j=-RADIUS;j<=RADIUS;++j)
         for(int i=-RADIUS;i<=RADIUS;++i)
-            buildChunk(mesh,cx+i,cz+j);
+            buildChunk(mesh,colliders,cx+i,cz+j);
     game.worldVertices.swap(mesh);
+    game.worldColliders.swap(colliders);
     game.worldChunkX=cx; game.worldChunkZ=cz; game.worldDirty=false;
     LOGI("Open world streamed: centre chunk %d,%d | %zu vertices | 7x7 chunks",
          cx,cz,game.worldVertices.size());
