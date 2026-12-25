@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - "AndroidTest/**"
-      - "tools/**"\n      - "Credits/VEHICLE_ASSETS.md"
+      - "tools/**"
+      - "Credits/VEHICLE_ASSETS.md"
       - "index.html"
       - ".github/workflows/android-native-test.yml"
   workflow_dispatch:
