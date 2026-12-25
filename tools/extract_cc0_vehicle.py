@@ -98,22 +98,32 @@ def main():
         xs=[positions[v][0] for v in used];ys=[positions[v][1] for v in used];zs=[positions[v][2] for v in used]
         bounds=(min(xs),max(xs),min(ys),max(ys),min(zs),max(zs))
         groups.append({"triangles":tris,"vertices":used,"bounds":bounds,"count":len(tris)})
-    # Wheel islands are small, low-mounted, near the four corners. The remaining
-    # connected islands are merged into the body to preserve mirrors/glass details.
-    wheel_groups=[]
+    # The source GLB contains many disconnected sub-islands per wheel
+    # (tyre tread, sidewall, rim, spokes). Cluster them spatially into four
+    # complete wheel assemblies instead of assuming one connected island each.
+    buckets={(sx,sz):[] for sx in (-1,1) for sz in (-1,1)}
+    wheel_ids=set()
     for g in groups:
         x0,x1,y0,y1,z0,z1=g["bounds"]
         dx,dy,dz=x1-x0,y1-y0,z1-z0
-        cy=(y0+y1)*0.5
-        if dx<0.34 and dy<0.42 and dz<0.42 and cy<0.30 and g["count"]>40:
-            wheel_groups.append(g)
-    if len(wheel_groups)!=4:
+        cx,cy,cz=(x0+x1)*0.5,(y0+y1)*0.5,(z0+z1)*0.5
+        if abs(cx)>0.20 and cy<0.04 and abs(cz)>0.35 and dx<0.42 and dy<0.50 and dz<0.50:
+            buckets[(1 if cx>0 else -1,1 if cz>0 else -1)].append(g)
+            wheel_ids.add(id(g))
+    if any(not bucket for bucket in buckets.values()):
         summary=[(g["count"],tuple(round(v,3) for v in g["bounds"])) for g in groups]
-        raise RuntimeError(f"Expected four separate wheel islands; found {len(wheel_groups)}. Components: {summary}")
+        raise RuntimeError(f"Could not identify all four wheel quadrants. Components: {summary}")
+    wheel_groups=[]
+    for key,parts in buckets.items():
+        vertices=sorted({v for g in parts for v in g["vertices"]})
+        tris=[tri for g in parts for tri in g["triangles"]]
+        xs=[positions[v][0] for v in vertices];ys=[positions[v][1] for v in vertices];zs=[positions[v][2] for v in vertices]
+        bounds=(min(xs),max(xs),min(ys),max(ys),min(zs),max(zs))
+        wheel_groups.append({"triangles":tris,"vertices":vertices,"bounds":bounds,
+                             "count":len(tris),"parts":len(parts)})
     # Front axle is assumed +Z. Keep left/right wheels adjacent for steering.
     wheel_groups.sort(key=lambda g:(-((g["bounds"][4]+g["bounds"][5])*0.5),
                                     (g["bounds"][0]+g["bounds"][1])*0.5))
-    wheel_ids={id(g) for g in wheel_groups}
     body_groups=[g for g in groups if id(g) not in wheel_ids]
     def make_vertex(index,material=4,relative=None):
         p=positions[index];n=normals[index];uv=uvs[index]
