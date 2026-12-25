@@ -569,6 +569,28 @@ inline void updateDriving(GameState& game,float dt) {
     game.velocityZ=forwardZ*forwardSpeed+rightZ*lateral;
     game.worldX+=game.velocityX*dt;
     game.worldZ+=game.velocityZ*dt;
+
+    // Resolve car-vs-world contacts in the streamed chunk set.
+    // The car footprint is expanded around trees, rocks, garages and city buildings.
+    for(const WorldCollider& obstacle:game.worldColliders) {
+        const float hx=obstacle.halfX+1.18f;
+        const float hz=obstacle.halfZ+1.92f;
+        const float dx=game.worldX-obstacle.x;
+        const float dz=game.worldZ-obstacle.z;
+        if(std::abs(dx)>=hx||std::abs(dz)>=hz) continue;
+        const float px=hx-std::abs(dx),pz=hz-std::abs(dz);
+        if(px<pz) {
+            const float sign=dx>=0.0f?1.0f:-1.0f;
+            game.worldX=obstacle.x+sign*hx;
+            if(game.velocityX*sign<0.0f) game.velocityX=-game.velocityX*0.12f;
+            game.velocityZ*=0.72f;
+        } else {
+            const float sign=dz>=0.0f?1.0f:-1.0f;
+            game.worldZ=obstacle.z+sign*hz;
+            if(game.velocityZ*sign<0.0f) game.velocityZ=-game.velocityZ*0.12f;
+            game.velocityX*=0.72f;
+        }
+    }
     game.speed=std::hypot(game.velocityX,game.velocityZ);
     game.wheelRotation=std::fmod(game.wheelRotation+game.speed*dt/0.291f,6.2831853f);
     game.carOffset=0.0f;
