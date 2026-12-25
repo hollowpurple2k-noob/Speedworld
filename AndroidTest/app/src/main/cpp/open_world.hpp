@@ -1,0 +1,527 @@
+// SPEEDWORLD native open-world layer.
+// Ported from the original v12 deterministic terrain and world-layout rules.
+namespace sw {
+
+constexpr float CHUNK = 256.0f;
+constexpr int GRID = 32;
+constexpr int RADIUS = 3;
+constexpr float ROAD_SPACING = 800.0f;
+constexpr float CITY_X = -1500.0f;
+constexpr float CITY_Z = 1500.0f;
+constexpr float CITY_HALF = 560.0f;
+constexpr float AIRPORT_X = 3600.0f;
+constexpr float AIRPORT_Z = -2800.0f;
+constexpr float AIRPORT_HALF_LENGTH = 700.0f;
+constexpr float AIRPORT_HALF_WIDTH = 25.0f;
+
+inline float clamp01(float x) { return std::clamp(x, 0.0f, 1.0f); }
+inline float smooth(float a, float b, float x) {
+    const float d = std::abs(b-a) < 0.00001f ? 1.0f : (x-a)/(b-a);
+    const float t = clamp01(d);
+    return t*t*(3.0f-2.0f*t);
+}
+inline float hash(int x, int y, int seed=0) {
+    uint32_t h = static_cast<uint32_t>(x)*374761393u
+               + static_cast<uint32_t>(y)*668265263u
+               + static_cast<uint32_t>(seed)*2147483647u;
+    h = (h ^ (h >> 13u))*1274126177u;
+    h ^= h >> 16u;
+    return static_cast<float>(h) / 4294967295.0f;
+}
+inline float noise(float x, float y) {
+    const int ix=static_cast<int>(std::floor(x)), iy=static_cast<int>(std::floor(y));
+    const float fx=x-static_cast<float>(ix), fy=y-static_cast<float>(iy);
+    const float u=fx*fx*(3.0f-2.0f*fx), v=fy*fy*(3.0f-2.0f*fy);
+    const float a=hash(ix,iy)*(1.0f-u)+hash(ix+1,iy)*u;
+    const float b=hash(ix,iy+1)*(1.0f-u)+hash(ix+1,iy+1)*u;
+    return a*(1.0f-v)+b*v;
+}
+inline float fbm(float x, float y, int octaves) {
+    float sum=0.0f, amp=1.0f, total=0.0f;
+    for(int i=0;i<octaves;++i) {
+        sum += amp*(noise(x,y)*2.0f-1.0f);
+        total += amp;
+        amp *= 0.5f;
+        x=x*2.03f+17.1f; y=y*2.03f-9.7f;
+    }
+    return sum/std::max(0.0001f,total);
+}
+inline float roadWarp(float t,int k) { return 140.0f*(noise(t/600.0f,k*13.7f+0.5f)*2.0f-1.0f); }
+inline float roadWidth(int axis,int k) { return hash(k,axis,9)<0.3f ? 7.0f : 5.5f; }
+inline float lowland(float x,float z) { return 22.0f+38.0f*fbm(x/2600.0f+9.0f,z/2600.0f,2); }
+inline float mountain(float x,float z) {
+    const float m=std::max(0.0f,fbm(x/3800.0f+50.0f,z/3800.0f,2)*1.7f-0.12f);
+    return m*(1.0f-std::abs(fbm(x/1600.0f,z/1600.0f,2)))*190.0f;
+}
+inline float rawHeight(float x,float z) {
+    const float b=lowland(x,z)+mountain(x,z)+3.2f*fbm(x/170.0f,z/170.0f,2);
+    const float r=std::abs(fbm(x/1500.0f+300.0f,z/1500.0f,2));
+    const float c=smooth(0.05f,0.012f,r)*(1.0f-smooth(40.0f,90.0f,b));
+    return b*(1.0f-c)-4.0f*c;
+}
+
+struct RoadHit { float distance=1e9f, centre=0.0f, along=0.0f; int axis=0, k=0; };
+inline RoadHit nearestRoad(float x,float z) {
+    RoadHit best;
+    for(int axis=0;axis<2;++axis) {
+        const float across=axis==0?x:z, along=axis==0?z:x;
+        const int k0=static_cast<int>(std::round(across/ROAD_SPACING));
+        for(int k=k0-1;k<=k0+1;++k) {
+            const int kk=k+(axis==1?57:0);
+            const float c=k*ROAD_SPACING+roadWarp(along,kk);
+            const float d=std::abs(across-c);
+            if(d<best.distance) best={d,c,along,axis,kk};
+        }
+    }
+    return best;
+}
+inline float cityBaseHeight() { return std::max(8.0f,rawHeight(CITY_X,CITY_Z)); }
+inline float airportBaseHeight() { return std::max(8.0f,rawHeight(AIRPORT_X,AIRPORT_Z)); }
+inline float height(float x,float z) {
+    float b=rawHeight(x,z);
+    const RoadHit r=nearestRoad(x,z);
+    const float hw=roadWidth(r.axis,r.k);
+    if(r.distance<hw+80.0f) {
+        const float px=r.axis==0?r.along:r.centre;
+        const float pz=r.axis==0?r.centre:r.along;
+        const float target=std::max(1.8f,lowland(px,pz)+mountain(px,pz));
+        const float flat=hw+6.5f;
+        const float blend=r.distance<flat?1.0f:1.0f-smooth(flat,flat+std::min(70.0f,8.0f+1.2f*std::abs(b-target)),r.distance);
+        b+=(target-b)*blend;
+    }
+    const float dx=std::max(std::abs(x-AIRPORT_X)-(AIRPORT_HALF_LENGTH+90.0f),0.0f);
+    const float dz=std::max(std::abs(z-AIRPORT_Z)-(AIRPORT_HALF_WIDTH+60.0f),0.0f);
+    const float airportDistance=std::hypot(dx,dz);
+    if(airportDistance<170.0f) b+=(airportBaseHeight()-b)*(1.0f-smooth(0.0f,170.0f,airportDistance));
+    const float cx=std::max(std::abs(x-CITY_X)-CITY_HALF,0.0f);
+    const float cz=std::max(std::abs(z-CITY_Z)-CITY_HALF,0.0f);
+    const float cityDistance=std::hypot(cx,cz);
+    if(cityDistance<160.0f) b+=(cityBaseHeight()-b)*(1.0f-smooth(0.0f,160.0f,cityDistance));
+    return b;
+}
+inline int biome(float x,float z,float h) {
+    const float t=fbm(x/5200.0f+700.0f,z/5200.0f,2);
+    const float m=fbm(x/4300.0f-400.0f,z/4300.0f+90.0f,2);
+    const float u=fbm(x/3000.0f+200.0f,z/3000.0f-90.0f,2);
+    const float v=fbm(x/6000.0f-33.0f,z/6000.0f+11.0f,2);
+    if(h>150.0f) return 5;
+    if(v>0.28f&&h>40.0f) return 8;
+    if(u>0.38f&&h<70.0f) return 10;
+    if(h<7.0f) return 4;
+    if(t>0.2f) return m>0.25f?0:(m>-0.1f?11:3);
+    if(t>-0.2f) return m>0.3f?7:(m>0.0f?2:(m>-0.25f?1:9));
+    return m>0.05f?6:9;
+}
+inline constexpr float palette[12][3] = {
+    {0.08f,0.42f,0.08f},{0.30f,0.65f,0.13f},{0.10f,0.32f,0.10f},
+    {0.82f,0.40f,0.18f},{0.88f,0.78f,0.50f},{0.50f,0.50f,0.52f},
+    {0.62f,0.38f,0.08f},{0.18f,0.33f,0.18f},{0.10f,0.09f,0.10f},
+    {0.50f,0.58f,0.26f},{0.40f,0.42f,0.46f},{0.76f,0.56f,0.22f}
+};
+inline float surfaceGrip(float x,float z) {
+    const int b=biome(x,z,height(x,z));
+    const RoadHit r=nearestRoad(x,z);
+    if(r.distance<roadWidth(r.axis,r.k)) return hash(r.k,r.axis,5)<0.25f?0.62f:1.08f;
+    const float grips[12]={0.65f,0.75f,0.68f,0.72f,0.46f,0.58f,0.70f,0.55f,0.62f,0.72f,0.92f,0.68f};
+    return grips[b];
+}
+
+inline void tri(std::vector<Vertex>& out,Vec3 a,Vec3 b,Vec3 c,Vec3 n,float mat,
+                float u0,float v0,float u1,float v1,float u2,float v2,
+                float cr,float cg,float cb) {
+    vertex(out,a,n,u0,v0,mat,cr,cg,cb);
+    vertex(out,b,n,u1,v1,mat,cr,cg,cb);
+    vertex(out,c,n,u2,v2,mat,cr,cg,cb);
+}
+inline void quadUV(std::vector<Vertex>& out,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 n,
+                   float mat,float u0,float v0,float u1,float v1,
+                   float cr=1.0f,float cg=1.0f,float cb=1.0f) {
+    tri(out,a,c,b,n,mat,u0,v0,u0,v1,u1,v0,cr,cg,cb);
+    tri(out,b,c,d,n,mat,u1,v0,u0,v1,u1,v1,cr,cg,cb);
+}
+
+inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK,step=CHUNK/GRID;
+    for(int j=0;j<GRID;++j) for(int i=0;i<GRID;++i) {
+        const float x=x0+i*step,z=z0+j*step;
+        Vec3 p[4]={{x,height(x,z),z},{x+step,height(x+step,z),z},
+                   {x,height(x,z+step),z+step},{x+step,height(x+step,z+step),z+step}};
+        for(int q=0;q<4;++q) {
+            const float px=p[q].x,pz=p[q].z,ph=p[q].y;
+            const float hl=height(px-4.0f,pz),hr=height(px+4.0f,pz);
+            const float hd=height(px,pz-4.0f),hu=height(px,pz+4.0f);
+            const Vec3 n=normalise({hl-hr,8.0f,hd-hu});
+            const int bi=biome(px,pz,ph);
+            float noiseTint=0.88f+0.24f*noise(px/9.0f,pz/9.0f);
+            float r=palette[bi][0]*noiseTint,g=palette[bi][1]*noiseTint,b=palette[bi][2]*noiseTint;
+            if(bi==5) { const float s=smooth(170.0f,230.0f,ph); r=g=b=0.45f+0.5f*s; }
+            if(ph<1.5f) { r=0.60f;g=0.55f;b=0.40f; }
+            if(n.y<0.80f) r=g=b=0.50f;
+            const float m=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
+            // Store per-corner colours in a compact temporary array below.
+            (void)m;(void)r;(void)g;(void)b;
+        }
+        auto emit=[&](int id,float u,float v) {
+            const Vec3 q=p[id];
+            const Vec3 n=normalise({height(q.x-4,q.z)-height(q.x+4,q.z),8.0f,
+                                    height(q.x,q.z-4)-height(q.x,q.z+4)});
+            const int bi=biome(q.x,q.z,q.y);
+            const float tint=0.88f+0.24f*noise(q.x/9.0f,q.z/9.0f);
+            float r=palette[bi][0]*tint,g=palette[bi][1]*tint,b=palette[bi][2]*tint;
+            if(bi==5) { const float s=smooth(170.0f,230.0f,q.y);r=g=b=0.45f+0.5f*s; }
+            if(q.y<1.5f) {r=0.60f;g=0.55f;b=0.40f;}
+            if(n.y<0.80f) r=g=b=0.50f;
+            const float m=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
+            vertex(out,q,n,q.x/9.0f,q.z/9.0f,m,r,g,b);
+        };
+        // Up-facing winding.
+        emit(0,x/9.0f,z/9.0f);emit(2,x/9.0f,(z+step)/9.0f);emit(1,(x+step)/9.0f,z/9.0f);
+        emit(1,(x+step)/9.0f,z/9.0f);emit(2,x/9.0f,(z+step)/9.0f);emit(3,(x+step)/9.0f,(z+step)/9.0f);
+    }
+}
+
+inline void roadChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK,step=8.0f;
+    for(int axis=0;axis<2;++axis) {
+        const float along0=axis==0?z0:x0, across0=axis==0?x0:z0;
+        const int kMin=static_cast<int>(std::floor((across0-180.0f)/ROAD_SPACING));
+        const int kMax=static_cast<int>(std::ceil((across0+CHUNK+180.0f)/ROAD_SPACING));
+        for(int k=kMin;k<=kMax;++k) {
+            const int kk=k+(axis==1?57:0);
+            const float hw=roadWidth(axis,kk);
+            const float end=along0+CHUNK;
+            for(float t=along0;t<end;t+=step) {
+                const float t1=std::min(end,t+step);
+                const float c0=k*ROAD_SPACING+roadWarp(t,kk);
+                const float c1=k*ROAD_SPACING+roadWarp(t1,kk);
+                auto point=[&](float along,float across) {
+                    const float xx=axis==0?across:along;
+                    const float zz=axis==0?along:across;
+                    return Vec3{xx,height(xx,zz)+0.13f,zz};
+                };
+                const Vec3 a=point(t,c0-hw),b=point(t,c0+hw),c=point(t1,c1-hw),d=point(t1,c1+hw);
+                const bool gravel=hash(kk,axis,5)<0.25f;
+                quadUV(out,a,c,b,d,{0,1,0},gravel?7.0f:0.0f,
+                       0.0f,t/18.0f,1.0f,t1/18.0f,
+                       gravel?0.78f:0.86f,gravel?0.70f:0.86f,gravel?0.58f:0.88f);
+                // Continuous pale edge paint and intermittent centre dashes.
+                for(float side : {-1.0f,1.0f}) {
+                    const float inset=hw-0.22f;
+                    const Vec3 e0=point(t,c0+side*inset),e1=point(t,c0+side*(inset+0.12f));
+                    const Vec3 e2=point(t1,c1+side*(inset+0.12f)),e3=point(t1,c1+side*inset);
+                    quadUV(out,e0,e1,e3,e2,{0,1,0},6.0f,0,t/24,1,t1/24,0.82f,0.82f,0.72f);
+                }
+                if(static_cast<int>(std::floor(t/22.0f))%2==0) {
+                    const Vec3 d0=point(t,c0-0.08f),d1=point(t,c0+0.08f);
+                    const Vec3 d2=point(t1,c1+0.08f),d3=point(t1,c1-0.08f);
+                    quadUV(out,d0,d1,d3,d2,{0,1,0},6.0f,0,0,1,1,0.82f,0.78f,0.62f);
+                }
+            }
+        }
+    }
+}
+
+inline uint32_t nextRand(uint32_t& s) {
+    s += 0x6D2B79F5u;
+    uint32_t t=s;
+    t=(t^(t>>15u))*(t|1u);
+    t^=t+(t^(t>>7u))*(t|61u);
+    return t^(t>>14u);
+}
+inline float rnd(uint32_t& s) { return static_cast<float>(nextRand(s))/4294967295.0f; }
+
+inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    if(x0+CHUNK<CITY_X-CITY_HALF||x0>CITY_X+CITY_HALF||
+       z0+CHUNK<CITY_Z-CITY_HALF||z0>CITY_Z+CITY_HALF) return;
+    const float base=cityBaseHeight();
+    // Six-by-six street grid with six 150 m blocks per axis.
+    for(int i=-3;i<=3;++i) {
+        const float x=CITY_X+i*150.0f;
+        if(x>=x0-10&&x<=x0+CHUNK+10) {
+            quadUV(out,{x-8,base+0.18f,CITY_Z-CITY_HALF},{x+8,base+0.18f,CITY_Z-CITY_HALF},
+                   {x+8,base+0.18f,CITY_Z+CITY_HALF},{x-8,base+0.18f,CITY_Z+CITY_HALF},
+                   {0,1,0},0,0,0,1,30,0.55f,0.56f,0.59f);
+        }
+        const float z=CITY_Z+i*150.0f;
+        if(z>=z0-10&&z<=z0+CHUNK+10) {
+            quadUV(out,{CITY_X-CITY_HALF,base+0.19f,z-8},{CITY_X+CITY_HALF,base+0.19f,z-8},
+                   {CITY_X+CITY_HALF,base+0.19f,z+8},{CITY_X-CITY_HALF,base+0.19f,z+8},
+                   {0,1,0},0,0,0,24,1,0.55f,0.56f,0.59f);
+        }
+    }
+    int idx=0;
+    for(int bx=-3;bx<3;++bx) for(int bz=-3;bz<3;++bz) {
+        const float blockX=CITY_X+(bx+0.5f)*150.0f;
+        const float blockZ=CITY_Z+(bz+0.5f)*150.0f;
+        for(int slot=0;slot<6;++slot) {
+            if(bx==0&&bz==0&&slot==5) continue;
+            if(idx>=209) { ++idx; continue; }
+            uint32_t seed=static_cast<uint32_t>((idx+1)*7919u+0x31415926u);
+            const float ox=((slot%3)-1)*40.0f+(rnd(seed)-0.5f)*6.0f;
+            const float oz=(slot/3-0.5f)*56.0f+(rnd(seed)-0.5f)*6.0f;
+            const float x=blockX+ox,z=blockZ+oz;
+            const int buildingId=idx++;
+            if(x<x0-22||x>x0+CHUNK+22||z<z0-22||z>z0+CHUNK+22) continue;
+            const bool accessible=(static_cast<int>(std::floor((buildingId+1)*56.0f/209.0f))!=
+                                   static_cast<int>(std::floor(buildingId*56.0f/209.0f)));
+            const bool central=std::hypot(x-CITY_X,z-CITY_Z)<260.0f;
+            const float w=18.0f+rnd(seed)*14.0f,d=18.0f+rnd(seed)*14.0f;
+            const float h=accessible?(9.0f+rnd(seed)*16.0f):(central?(45.0f+rnd(seed)*95.0f):(12.0f+rnd(seed)*48.0f));
+            const float y=base+h*0.5f;
+            const int facade=buildingId%6;
+            const float shades[6][3]={{0.45f,0.56f,0.68f},{0.68f,0.58f,0.36f},
+                {0.72f,0.43f,0.29f},{0.40f,0.56f,0.60f},{0.62f,0.48f,0.60f},{0.36f,0.58f,0.43f}};
+            const float cr=shades[facade][0],cg=shades[facade][1],cb=shades[facade][2];
+            if(!accessible) {
+                box(out,{x,y,z},{w,h,d},7,0,cr,cg,cb);
+            } else {
+                const float wall=1.4f,door=std::min(8.0f,w*0.58f),side=(w-door)*0.5f;
+                box(out,{x,base+h-wall*0.5f,z},{w,wall,d},7,0,cr,cg,cb);
+                box(out,{x,base+h*0.5f,z-d*0.5f+wall*0.5f},{w,h,wall},7,0,cr,cg,cb);
+                box(out,{x-w*0.5f+wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
+                box(out,{x+w*0.5f-wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
+                box(out,{x-side*0.5f-door*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
+                box(out,{x+side*0.5f+door*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
+                box(out,{x,base+h-0.45f,z+d*0.5f-wall*0.5f},{door,0.9f,wall},7,0,cr,cg,cb);
+                box(out,{x,base+0.12f,z},{door*0.78f,0.12f,d*0.62f},6,0.12f,0.10f,0.66f,0.80f);
+                box(out,{x,base+2.1f,z+d*0.5f+0.10f},{door*0.84f,0.12f,0.18f},6,0.4f,0.10f,0.82f,1.0f);
+            }
+            // Facade window ribbons, balcony bands and roof plant.
+            const int floors=std::max(2,static_cast<int>(h/8.0f));
+            const int windows=std::max(2,static_cast<int>(w/5.0f));
+            for(int f=1;f<floors;++f) {
+                const float wy=base+f*(h/floors);
+                box(out,{x,wy,z+d*0.5f+0.045f},{w*0.76f,0.62f,0.07f},5,0.05f,0.30f,0.62f,0.72f);
+                if(windows>3) box(out,{x-w*0.29f,wy,z+d*0.5f+0.06f},{0.10f,0.88f,0.06f},6,0,0.25f,0.28f,0.31f);
+            }
+            box(out,{x,base+h+0.35f,z},{w*0.48f,0.7f,d*0.35f},6,0,0.28f,0.30f,0.32f);
+            if(accessible) {
+                box(out,{x,base+1.8f,z+d*0.5f+0.16f},{door*0.92f,0.10f,0.12f},6,0.55f,0.10f,0.78f,0.96f);
+            }
+        }
+    }
+}
+
+inline void hubChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    const int imin=static_cast<int>(std::floor(x0/1600.0f))-1,imax=static_cast<int>(std::floor((x0+CHUNK)/1600.0f))+1;
+    const int jmin=static_cast<int>(std::floor(z0/1600.0f))-1,jmax=static_cast<int>(std::floor((z0+CHUNK)/1600.0f))+1;
+    for(int i=imin;i<=imax;++i) for(int j=jmin;j<=jmax;++j) {
+        const float hz=(j+0.5f+(hash(i,j,42)-0.5f)*0.5f)*1600.0f;
+        const float side=hash(i,j,44)<0.5f?-1.0f:1.0f;
+        const int k=2*i+1;
+        const float hx=k*ROAD_SPACING+roadWarp(hz,k)+side*42.0f;
+        if(hx<x0||hx>=x0+CHUNK||hz<z0||hz>=z0+CHUNK) continue;
+        const float h=height(hx,hz);
+        if(h<4||h>130||std::abs(height(hx+22,hz)-h)>8||std::abs(height(hx,hz+22)-h)>8) continue;
+        box(out,{hx,h+3.3f,hz},{20,6.6f,15},7,0,0.42f,0.46f,0.50f);
+        box(out,{hx,h+6.8f,hz},{21,0.55f,16},6,0,0.20f,0.24f,0.28f);
+        box(out,{hx,h+2.6f,hz+7.7f},{8,4.9f,0.16f},5,0.18f,0.10f,0.50f,0.68f);
+        box(out,{hx,h+1.2f,hz+7.85f},{5.5f,0.22f,0.20f},6,0.75f,0.08f,0.82f,1.0f);
+        // Parking apron and repair pad.
+        quadUV(out,{hx-18,h+0.08f,hz-18},{hx+18,h+0.08f,hz-18},
+               {hx+18,h+0.08f,hz+18},{hx-18,h+0.08f,hz+18},
+               {0,1,0},7,0,0,4,4,0.38f,0.40f,0.42f);
+    }
+}
+
+inline void airportChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    const float minX=AIRPORT_X-AIRPORT_HALF_LENGTH-180,maxX=AIRPORT_X+AIRPORT_HALF_LENGTH+180;
+    const float minZ=AIRPORT_Z-AIRPORT_HALF_WIDTH-240,maxZ=AIRPORT_Z+AIRPORT_HALF_WIDTH+240;
+    if(x0+CHUNK<minX||x0>maxX||z0+CHUNK<minZ||z0>maxZ) return;
+    const float h=airportBaseHeight();
+    quadUV(out,{AIRPORT_X-700,h+0.16f,AIRPORT_Z-25},{AIRPORT_X+700,h+0.16f,AIRPORT_Z-25},
+           {AIRPORT_X+700,h+0.16f,AIRPORT_Z+25},{AIRPORT_X-700,h+0.16f,AIRPORT_Z+25},
+           {0,1,0},0,0,0,70,1,0.46f,0.48f,0.50f);
+    // Main runway centreline and threshold piano marks.
+    quadUV(out,{AIRPORT_X-690,h+0.22f,AIRPORT_Z-0.55f},{AIRPORT_X+690,h+0.22f,AIRPORT_Z-0.55f},
+           {AIRPORT_X+690,h+0.22f,AIRPORT_Z+0.55f},{AIRPORT_X-690,h+0.22f,AIRPORT_Z+0.55f},
+           {0,1,0},6,0,0,60,1,0.90f,0.90f,0.84f);
+    for(int end : {-1,1}) for(int n=0;n<8;++n) {
+        const float x=AIRPORT_X+end*(610.0f+n*5.0f);
+        quadUV(out,{x-1.2f,h+0.23f,AIRPORT_Z-17},{x+1.2f,h+0.23f,AIRPORT_Z-17},
+               {x+1.2f,h+0.23f,AIRPORT_Z+17},{x-1.2f,h+0.23f,AIRPORT_Z+17},
+               {0,1,0},6,0,0,1,1,0.90f,0.90f,0.84f);
+    }
+    // Taxiway, apron and hangar cluster.
+    quadUV(out,{AIRPORT_X-300,h+0.17f,AIRPORT_Z+35},{AIRPORT_X+300,h+0.17f,AIRPORT_Z+35},
+           {AIRPORT_X+300,h+0.17f,AIRPORT_Z+58},{AIRPORT_X-300,h+0.17f,AIRPORT_Z+58},
+           {0,1,0},0,0,0,30,1,0.40f,0.42f,0.44f);
+    quadUV(out,{AIRPORT_X+330,h+0.18f,AIRPORT_Z+65},{AIRPORT_X+510,h+0.18f,AIRPORT_Z+65},
+           {AIRPORT_X+510,h+0.18f,AIRPORT_Z+210},{AIRPORT_X+330,h+0.18f,AIRPORT_Z+210},
+           {0,1,0},7,0,0,8,8,0.48f,0.49f,0.50f);
+    if(AIRPORT_X+400>=x0&&AIRPORT_X+400<x0+CHUNK&&AIRPORT_Z+140>=z0&&AIRPORT_Z+140<z0+CHUNK) {
+        box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},7,0,0.50f,0.54f,0.58f);
+        box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},6,0,0.22f,0.25f,0.29f);
+        box(out,{AIRPORT_X+260,h+14,AIRPORT_Z+90},{18,28,18},7,0,0.48f,0.52f,0.56f);
+        box(out,{AIRPORT_X+260,h+29,AIRPORT_Z+90},{24,2,24},6,0.2f,0.18f,0.66f,0.78f);
+    }
+}
+
+inline void landmarkChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    const int imin=static_cast<int>(std::floor(x0/1400.0f))-1,imax=static_cast<int>(std::floor((x0+CHUNK)/1400.0f))+1;
+    const int jmin=static_cast<int>(std::floor(z0/1400.0f))-1,jmax=static_cast<int>(std::floor((z0+CHUNK)/1400.0f))+1;
+    for(int i=imin;i<=imax;++i) for(int j=jmin;j<=jmax;++j) {
+        const float x=(i+0.2f+0.6f*hash(i,j,1))*1400.0f;
+        const float z=(j+0.2f+0.6f*hash(i,j,2))*1400.0f;
+        if(x<x0||x>=x0+CHUNK||z<z0||z>=z0+CHUNK) continue;
+        if(std::abs(x-CITY_X)<CITY_HALF+100&&std::abs(z-CITY_Z)<CITY_HALF+100) continue;
+        const float h=height(x,z);
+        box(out,{x,h+18,z},{3.2f,36,3.2f},6,0,0.35f,0.38f,0.40f);
+        box(out,{x,h+37,z},{12,2,12},6,0.15f,0.30f,0.34f,0.38f);
+        sphere(out,{x,h+42,z},{3.3f,3.3f,3.3f},6,6,8,1.5f,1.0f,0.28f,0.12f);
+    }
+}
+
+inline void vegetationChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    const float treeDensity[12]={0.55f,0.12f,0.50f,0.06f,0.10f,0.15f,0.40f,0.30f,0.15f,0.07f,0.14f,0.01f};
+    const float rockDensity[12]={0.03f,0.03f,0.04f,0.20f,0.05f,0.20f,0.03f,0.02f,0.35f,0.12f,0.01f,0.05f};
+    uint32_t seed=static_cast<uint32_t>(ci*73856093u)^static_cast<uint32_t>(cj*19349663u)^7u;
+    for(int gz=0;gz<6;++gz) for(int gx=0;gx<6;++gx) {
+        const float x=x0+(gx+rnd(seed))*CHUNK/6.0f;
+        const float z=z0+(gz+rnd(seed))*CHUNK/6.0f;
+        const float h=height(x,z);
+        if(h<1.3f) continue;
+        const RoadHit road=nearestRoad(x,z);
+        if(road.distance<roadWidth(road.axis,road.k)+9.0f) continue;
+        if(std::abs(x-CITY_X)<CITY_HALF+35&&std::abs(z-CITY_Z)<CITY_HALF+35) continue;
+        if(std::abs(x-AIRPORT_X)<AIRPORT_HALF_LENGTH+110&&std::abs(z-AIRPORT_Z)<AIRPORT_HALF_WIDTH+110) continue;
+        if(std::abs(height(x+3,z)-h)>2||std::abs(height(x,z+3)-h)>2) continue;
+        const int b=biome(x,z,h);
+        const float r1=rnd(seed),r2=rnd(seed),r3=rnd(seed),r4=rnd(seed);
+        if(r1<rockDensity[b]) {
+            const float s=(b==3||b==5||b==8)&&r4>0.92f?2.2f:0.55f+r4*1.3f;
+            addRock(out,x,z,s);
+            continue;
+        }
+        if(r2<treeDensity[b]) {
+            const float scale=0.75f+0.5f*r3;
+            if(b==3||b==4||b==8) {
+                // Arid and volcanic plants use a narrow trunk with sparse branches.
+                box(out,{x,h+2.2f*scale,z},{0.42f*scale,4.4f*scale,0.42f*scale},2,0,0.48f,0.42f,0.30f);
+                box(out,{x+0.75f*scale,h+2.2f*scale,z},{1.65f*scale,0.28f*scale,0.28f*scale},3,0,0.28f,0.38f,0.20f);
+                box(out,{x-0.70f*scale,h+2.8f*scale,z},{1.45f*scale,0.28f*scale,0.28f*scale},3,0,0.28f,0.38f,0.20f);
+            } else {
+                const float canopy=(b==0||b==2)?1.0f:0.78f;
+                addTree(out,x,z,scale*4.4f*canopy);
+            }
+        }
+    }
+}
+
+inline void buildChunk(std::vector<Vertex>& out,int ci,int cj) {
+    terrainChunk(out,ci,cj);
+    roadChunk(out,ci,cj);
+    vegetationChunk(out,ci,cj);
+    cityChunk(out,ci,cj);
+    hubChunk(out,ci,cj);
+    airportChunk(out,ci,cj);
+    landmarkChunk(out,ci,cj);
+}
+inline void rebuildWorld(GameState& game) {
+    std::vector<Vertex> mesh;
+    mesh.reserve(700000);
+    const int cx=static_cast<int>(std::floor(game.worldX/CHUNK));
+    const int cz=static_cast<int>(std::floor(game.worldZ/CHUNK));
+    for(int j=-RADIUS;j<=RADIUS;++j)
+        for(int i=-RADIUS;i<=RADIUS;++i)
+            buildChunk(mesh,cx+i,cz+j);
+    game.worldVertices.swap(mesh);
+    game.worldChunkX=cx; game.worldChunkZ=cz; game.worldDirty=true;
+    LOGI("Open world streamed: centre chunk %d,%d | %zu vertices | 7x7 chunks",
+         cx,cz,game.worldVertices.size());
+}
+inline void ensureWorld(GameState& game) {
+    const int cx=static_cast<int>(std::floor(game.worldX/CHUNK));
+    const int cz=static_cast<int>(std::floor(game.worldZ/CHUNK));
+    if(game.worldDirty||cx!=game.worldChunkX||cz!=game.worldChunkZ) rebuildWorld(game);
+}
+inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
+    ensureWorld(game);
+    if(game.worldVertices.empty()) return;
+    if(!game.worldVbo) glGenBuffers(1,&game.worldVbo);
+    glBindBuffer(GL_ARRAY_BUFFER,game.worldVbo);
+    if(game.worldUploadedChunkX!=game.worldChunkX||game.worldUploadedChunkZ!=game.worldChunkZ||
+       game.worldUploadedCount!=game.worldVertices.size()) {
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(game.worldVertices.size()*sizeof(Vertex)),
+                     game.worldVertices.data(),GL_STATIC_DRAW);
+        game.worldUploadedChunkX=game.worldChunkX;
+        game.worldUploadedChunkZ=game.worldChunkZ;
+        game.worldUploadedCount=game.worldVertices.size();
+    }
+    glUseProgram(game.program);
+    glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
+    glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+    glUniform1f(game.locTime,game.timeSeconds);
+    glUniform1i(game.locTexture,0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D,game.atlas);
+    const GLsizei stride=static_cast<GLsizei>(sizeof(Vertex));
+    glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(2);
+    glEnableVertexAttribArray(3);glEnableVertexAttribArray(4);glEnableVertexAttribArray(5);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,px)));
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,nx)));
+    glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,u)));
+    glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,material)));
+    glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,cr)));
+    glVertexAttribPointer(5,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,emission)));
+    glEnable(GL_DEPTH_TEST);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(game.worldVertices.size()));
+    for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
+}
+inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
+    const size_t start=out.size();
+    addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
+    const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
+    const float ground=height(game.worldX,game.worldZ);
+    for(size_t i=start;i<out.size();++i) {
+        Vertex& v=out[i];
+        const float lx=v.px,lz=v.pz;
+        v.px=game.worldX+cs*lx+sn*lz;
+        v.pz=game.worldZ-sn*lx+cs*lz;
+        const float nx=v.nx,nz=v.nz;
+        v.nx=cs*nx+sn*nz;v.nz=-sn*nx+cs*nz;
+        v.py+=ground;
+    }
+    sphere(out,{game.worldX,ground+0.035f,game.worldZ},{1.25f,0.035f,2.0f},0,5,9,
+           0,0.20f,0.20f,0.22f);
+}
+inline void updateDriving(GameState& game,float dt) {
+    game.timeSeconds+=dt;
+    game.timeOfDay=std::fmod(game.timeOfDay+dt*0.03f,24.0f);
+    const float ground=height(game.worldX,game.worldZ);
+    const int b=biome(game.worldX,game.worldZ,ground);
+    game.currentBiome=b;
+    const float grip=surfaceGrip(game.worldX,game.worldZ);
+    const float forwardX=-std::sin(game.yaw),forwardZ=-std::cos(game.yaw);
+    const float rightX=std::cos(game.yaw),rightZ=-std::sin(game.yaw);
+    float forwardSpeed=game.velocityX*forwardX+game.velocityZ*forwardZ;
+    float lateral=game.velocityX*rightX+game.velocityZ*rightZ;
+    const float maxSpeed=78.0f;
+    if(game.throttle&&!game.brake) forwardSpeed+=13.5f*dt;
+    if(game.brake) forwardSpeed-=22.0f*dt;
+    const float rolling=game.throttle?0.12f:0.55f;
+    forwardSpeed*=std::exp(-rolling*dt-0.0019f*std::abs(forwardSpeed)*dt);
+    forwardSpeed=std::clamp(forwardSpeed,-9.0f,maxSpeed);
+    const float steerFactor=0.10f+std::min(1.0f,std::abs(forwardSpeed)/24.0f)*0.95f;
+    if(std::abs(forwardSpeed)>0.4f)
+        game.yaw+=game.steering*steerFactor*dt*(forwardSpeed<0?-1.0f:1.0f);
+    lateral*=std::exp(-(2.2f+grip*7.0f)*dt);
+    game.velocityX=forwardX*forwardSpeed+rightX*lateral;
+    game.velocityZ=forwardZ*forwardSpeed+rightZ*lateral;
+    game.worldX+=game.velocityX*dt;
+    game.worldZ+=game.velocityZ*dt;
+    game.speed=std::hypot(game.velocityX,game.velocityZ);
+    game.carOffset=0.0f;
+    game.worldDistance=std::hypot(game.worldX,game.worldZ);
+    game.currentElevation=height(game.worldX,game.worldZ);
+}
+inline Vec3 cameraForward(const GameState& game) {
+    return {-std::sin(game.yaw),0.0f,-std::cos(game.yaw)};
+}
+
+} // namespace sw
