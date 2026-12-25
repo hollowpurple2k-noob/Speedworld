@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #define LOG_TAG "SpeedworldNative"
@@ -16,13 +18,93 @@
 
 namespace {
 
+constexpr float PI = 3.14159265358979323846f;
+constexpr float ROAD_HALF_WIDTH = 5.2f;
+
+struct Vec3 {
+    float x, y, z;
+};
+
+Vec3 operator+(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+Vec3 operator-(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+Vec3 operator*(Vec3 a, float s) { return {a.x*s, a.y*s, a.z*s}; }
+float dot(Vec3 a, Vec3 b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+Vec3 cross(Vec3 a, Vec3 b) {
+    return {a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x};
+}
+Vec3 normalise(Vec3 v) {
+    const float length = std::sqrt(std::max(0.000001f, dot(v,v)));
+    return v * (1.0f / length);
+}
+
+struct Mat4 { float m[16]{}; };
+
+Mat4 identityMatrix() {
+    Mat4 r{};
+    r.m[0]=r.m[5]=r.m[10]=r.m[15]=1.0f;
+    return r;
+}
+
+Mat4 multiply(const Mat4& a, const Mat4& b) {
+    Mat4 r{};
+    for (int c=0;c<4;++c)
+        for (int row=0;row<4;++row)
+            for (int k=0;k<4;++k)
+                r.m[c*4+row] += a.m[k*4+row] * b.m[c*4+k];
+    return r;
+}
+
+Mat4 perspective(float fovDegrees, float aspect, float nearPlane, float farPlane) {
+    Mat4 r{};
+    const float f = 1.0f/std::tan(fovDegrees*PI/360.0f);
+    r.m[0]=f/std::max(0.2f,aspect);
+    r.m[5]=f;
+    r.m[10]=(farPlane+nearPlane)/(nearPlane-farPlane);
+    r.m[11]=-1.0f;
+    r.m[14]=(2.0f*farPlane*nearPlane)/(nearPlane-farPlane);
+    return r;
+}
+
+Mat4 lookAt(Vec3 eye, Vec3 centre, Vec3 up) {
+    const Vec3 f = normalise(centre-eye);
+    const Vec3 s = normalise(cross(f,up));
+    const Vec3 u = cross(s,f);
+    Mat4 r = identityMatrix();
+    r.m[0]=s.x; r.m[4]=s.y; r.m[8]=s.z;
+    r.m[1]=u.x; r.m[5]=u.y; r.m[9]=u.z;
+    r.m[2]=-f.x; r.m[6]=-f.y; r.m[10]=-f.z;
+    r.m[12]=-dot(s,eye);
+    r.m[13]=-dot(u,eye);
+    r.m[14]=dot(f,eye);
+    return r;
+}
+
+struct Vertex {
+    float px,py,pz;
+    float nx,ny,nz;
+    float u,v;
+    float material;
+    float cr,cg,cb,ca;
+    float emission;
+};
+
 struct GameState {
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLSurface surface = EGL_NO_SURFACE;
     EGLContext context = EGL_NO_CONTEXT;
     GLuint program = 0;
-    GLint positionLocation = -1;
-    GLint colorLocation = -1;
+    GLuint vbo = 0;
+    GLuint atlas = 0;
+    GLint locPosition = -1;
+    GLint locNormal = -1;
+    GLint locUV = -1;
+    GLint locMaterial = -1;
+    GLint locColor = -1;
+    GLint locEmission = -1;
+    GLint locProjection = -1;
+    GLint locView = -1;
+    GLint locTime = -1;
+    GLint locTexture = -1;
     int width = 1;
     int height = 1;
     bool animating = false;
@@ -31,366 +113,603 @@ struct GameState {
     float steering = 0.0f;
     float carOffset = 0.0f;
     float speed = 0.0f;
-    float roadScroll = 0.0f;
+    float worldDistance = 0.0f;
+    float timeSeconds = 0.0f;
     std::chrono::steady_clock::time_point previousFrame;
 };
 
-struct Vertex {
-    float x, y, r, g, b, a;
-};
-
-void pushVertex(std::vector<float>& vertices, float x, float y,
-                float r, float g, float b, float a = 1.0f) {
-    vertices.insert(vertices.end(), {x, y, r, g, b, a});
+void vertex(std::vector<Vertex>& out, Vec3 p, Vec3 n, float u, float v,
+            float material, float cr=1.0f, float cg=1.0f, float cb=1.0f,
+            float ca=1.0f, float emission=0.0f) {
+    out.push_back({p.x,p.y,p.z,n.x,n.y,n.z,u,v,material,cr,cg,cb,ca,emission});
 }
 
-void addTriangle(std::vector<float>& v,
-                 float x0, float y0, float x1, float y1, float x2, float y2,
-                 float r, float g, float b, float a = 1.0f) {
-    pushVertex(v, x0, y0, r, g, b, a);
-    pushVertex(v, x1, y1, r, g, b, a);
-    pushVertex(v, x2, y2, r, g, b, a);
+void triangle(std::vector<Vertex>& out, Vec3 a, Vec3 b, Vec3 c, Vec3 n,
+              float material, float emission=0.0f,
+              float cr=1.0f, float cg=1.0f, float cb=1.0f) {
+    vertex(out,a,n,0,0,material,cr,cg,cb,1,emission);
+    vertex(out,b,n,1,0,material,cr,cg,cb,1,emission);
+    vertex(out,c,n,1,1,material,cr,cg,cb,1,emission);
 }
 
-void addRect(std::vector<float>& v, float x0, float y0, float x1, float y1,
-             float r, float g, float b, float a = 1.0f) {
-    addTriangle(v, x0, y0, x1, y0, x1, y1, r, g, b, a);
-    addTriangle(v, x0, y0, x1, y1, x0, y1, r, g, b, a);
+void quad(std::vector<Vertex>& out, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 n,
+          float material, float repeatU=1.0f, float repeatV=1.0f,
+          float emission=0.0f, float cr=1.0f, float cg=1.0f, float cb=1.0f) {
+    vertex(out,a,n,0,0,material,cr,cg,cb,1,emission);
+    vertex(out,b,n,repeatU,0,material,cr,cg,cb,1,emission);
+    vertex(out,c,n,repeatU,repeatV,material,cr,cg,cb,1,emission);
+    vertex(out,a,n,0,0,material,cr,cg,cb,1,emission);
+    vertex(out,c,n,repeatU,repeatV,material,cr,cg,cb,1,emission);
+    vertex(out,d,n,0,repeatV,material,cr,cg,cb,1,emission);
 }
 
-GLuint compileShader(GLenum type, const char* source) {
-    const GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
+void box(std::vector<Vertex>& out, Vec3 c, Vec3 size, float material,
+         float emission=0.0f, float cr=1, float cg=1, float cb=1) {
+    const float x=size.x*0.5f, y=size.y*0.5f, z=size.z*0.5f;
+    const Vec3 p000={c.x-x,c.y-y,c.z-z}, p001={c.x-x,c.y-y,c.z+z};
+    const Vec3 p010={c.x-x,c.y+y,c.z-z}, p011={c.x-x,c.y+y,c.z+z};
+    const Vec3 p100={c.x+x,c.y-y,c.z-z}, p101={c.x+x,c.y-y,c.z+z};
+    const Vec3 p110={c.x+x,c.y+y,c.z-z}, p111={c.x+x,c.y+y,c.z+z};
+    quad(out,p001,p101,p111,p011,{0,0,1},material,1,1,emission,cr,cg,cb);
+    quad(out,p100,p000,p010,p110,{0,0,-1},material,1,1,emission,cr,cg,cb);
+    quad(out,p000,p001,p011,p010,{-1,0,0},material,1,1,emission,cr,cg,cb);
+    quad(out,p101,p100,p110,p111,{1,0,0},material,1,1,emission,cr,cg,cb);
+    quad(out,p010,p011,p111,p110,{0,1,0},material,1,1,emission,cr,cg,cb);
+    quad(out,p000,p100,p101,p001,{0,-1,0},material,1,1,emission,cr,cg,cb);
+}
+
+void sphere(std::vector<Vertex>& out, Vec3 centre, Vec3 scale, float material,
+            int rings=7, int segments=10, float emission=0.0f,
+            float cr=1, float cg=1, float cb=1) {
+    for (int r=0;r<rings;++r) {
+        const float lat0=-PI*0.5f+PI*static_cast<float>(r)/rings;
+        const float lat1=-PI*0.5f+PI*static_cast<float>(r+1)/rings;
+        for (int s=0;s<segments;++s) {
+            const float lon0=2*PI*static_cast<float>(s)/segments;
+            const float lon1=2*PI*static_cast<float>(s+1)/segments;
+            auto point=[&](float lat,float lon) {
+                return Vec3{std::cos(lat)*std::cos(lon),std::sin(lat),
+                            std::cos(lat)*std::sin(lon)};
+            };
+            const Vec3 n00=point(lat0,lon0), n01=point(lat0,lon1);
+            const Vec3 n10=point(lat1,lon0), n11=point(lat1,lon1);
+            const Vec3 p00=centre+Vec3{n00.x*scale.x,n00.y*scale.y,n00.z*scale.z};
+            const Vec3 p01=centre+Vec3{n01.x*scale.x,n01.y*scale.y,n01.z*scale.z};
+            const Vec3 p10=centre+Vec3{n10.x*scale.x,n10.y*scale.y,n10.z*scale.z};
+            const Vec3 p11=centre+Vec3{n11.x*scale.x,n11.y*scale.y,n11.z*scale.z};
+            triangle(out,p00,p10,p11,normalise(n00+n10+n11),material,emission,cr,cg,cb);
+            triangle(out,p00,p11,p01,normalise(n00+n11+n01),material,emission,cr,cg,cb);
+        }
+    }
+}
+
+void cone(std::vector<Vertex>& out, float x, float y, float z,
+          float radius, float height, float material, int segments=9) {
+    const Vec3 tip={x,y+height,z};
+    for (int i=0;i<segments;++i) {
+        const float a0=2*PI*i/segments, a1=2*PI*(i+1)/segments;
+        const Vec3 p0={x+std::cos(a0)*radius,y,z+std::sin(a0)*radius};
+        const Vec3 p1={x+std::cos(a1)*radius,y,z+std::sin(a1)*radius};
+        triangle(out,p0,p1,tip,normalise(Vec3{std::cos((a0+a1)*0.5f),0.5f,
+                                              std::sin((a0+a1)*0.5f)}),material);
+        triangle(out,{x,y,z},p1,p0,{0,-1,0},material);
+    }
+}
+
+void cylinderX(std::vector<Vertex>& out, float x, float y, float z,
+               float radius, float width, float material, int segments=14) {
+    for (int i=0;i<segments;++i) {
+        const float a0=2*PI*i/segments, a1=2*PI*(i+1)/segments;
+        const Vec3 p0={x-width*0.5f,y+std::cos(a0)*radius,z+std::sin(a0)*radius};
+        const Vec3 p1={x-width*0.5f,y+std::cos(a1)*radius,z+std::sin(a1)*radius};
+        const Vec3 q0={x+width*0.5f,y+std::cos(a0)*radius,z+std::sin(a0)*radius};
+        const Vec3 q1={x+width*0.5f,y+std::cos(a1)*radius,z+std::sin(a1)*radius};
+        const Vec3 n={0,std::cos((a0+a1)*0.5f),std::sin((a0+a1)*0.5f)};
+        quad(out,p0,p1,q1,q0,n,material,1,1);
+        triangle(out,{x-width*0.5f,y,z},p1,p0,{-1,0,0},material);
+        triangle(out,{x+width*0.5f,y,z},q0,q1,{1,0,0},material);
+    }
+}
+
+void addTree(std::vector<Vertex>& out, float x, float z, float size) {
+    box(out,{x,size*0.52f,z},{size*0.16f,size*1.05f,size*0.16f},2);
+    cone(out,x,size*0.62f,z,size*0.43f,size*0.78f,3,9);
+    cone(out,x,size*1.00f,z,size*0.34f,size*0.72f,3,9);
+    cone(out,x,size*1.35f,z,size*0.23f,size*0.58f,3,9);
+    sphere(out,{x-size*0.25f,size*0.9f,z+size*0.1f},
+           {size*0.18f,size*0.22f,size*0.18f},3,5,7);
+}
+
+void addRock(std::vector<Vertex>& out, float x, float z, float size) {
+    sphere(out,{x,size*0.45f,z},{size,size*0.56f,size*0.78f},7,5,7,
+           0,0.82f,0.84f,0.86f);
+}
+
+void addStreetLight(std::vector<Vertex>& out, float x, float z) {
+    box(out,{x,3.1f,z},{0.13f,6.2f,0.13f},6);
+    box(out,{x+(x<0?0.9f:-0.9f),6.1f,z},{1.9f,0.12f,0.14f},6);
+    sphere(out,{x+(x<0?1.75f:-1.75f),6.0f,z},{0.20f,0.13f,0.20f},
+           6,6,8,1.65f,1.0f,0.82f,0.52f);
+}
+
+void addCar(std::vector<Vertex>& out, float x, float z, float scale, bool player,
+            float paintR, float paintG, float paintB) {
+    const float y=0.62f*scale;
+    const float w=1.05f*scale, l=2.15f*scale;
+    // Lower shell, sculpted bonnet and rear deck.
+    box(out,{x,y,z},{w*2.0f,0.48f*scale,l},4,0,paintR,paintG,paintB);
+    box(out,{x,y+0.23f*scale,z-l*0.24f},{w*1.78f,0.23f*scale,l*0.43f},
+        4,0,paintR*1.06f,paintG*1.06f,paintB*1.06f);
+    box(out,{x,y+0.22f*scale,z+l*0.31f},{w*1.82f,0.22f*scale,l*0.30f},
+        4,0,paintR*0.86f,paintG*0.86f,paintB*0.86f);
+    // Cabin, windshield and rear glass.
+    box(out,{x,y+0.61f*scale,z-l*0.02f},{w*1.48f,0.62f*scale,l*0.48f},5,
+        0,0.55f,0.76f,0.86f);
+    box(out,{x,y+0.96f*scale,z-l*0.02f},{w*1.52f,0.08f*scale,l*0.50f},
+        4,0,paintR*0.82f,paintG*0.82f,paintB*0.82f);
+    // Front/rear bumpers, grille and light clusters.
+    box(out,{x,y-0.02f*scale,z-l*0.51f},{w*1.9f,0.18f*scale,0.12f*scale},6);
+    box(out,{x,y-0.02f*scale,z+l*0.51f},{w*1.9f,0.18f*scale,0.12f*scale},6);
+    box(out,{x,y+0.03f*scale,z-l*0.545f},{w*0.75f,0.13f*scale,0.025f*scale},6);
+    for (float side : {-1.0f,1.0f}) {
+        box(out,{x+side*w*0.70f,y+0.10f*scale,z-l*0.525f},
+            {w*0.34f,0.14f*scale,0.035f*scale},6,player?1.25f:0.20f,
+            1.0f,0.88f,0.62f);
+        box(out,{x+side*w*0.70f,y+0.10f*scale,z+l*0.525f},
+            {w*0.34f,0.12f*scale,0.035f*scale},6,0.55f,1.0f,0.12f,0.08f);
+        // Four detailed tyre assemblies.
+        for (float axleZ : {-0.34f,0.34f}) {
+            cylinderX(out,x+side*w*0.91f,y-0.28f*scale,z+axleZ*l,
+                      0.32f*scale,0.22f*scale,0,16);
+            cylinderX(out,x+side*w*1.035f,y-0.28f*scale,z+axleZ*l,
+                      0.17f*scale,0.035f*scale,6,12);
+        }
+        // Mirrors and door handles.
+        box(out,{x+side*w*0.84f,y+0.36f*scale,z-l*0.10f},
+            {0.20f*scale,0.12f*scale,0.18f*scale},6);
+        box(out,{x+side*w*0.97f,y+0.18f*scale,z},
+            {0.035f,0.045f*scale,0.32f*scale},6);
+    }
+}
+
+void buildTerrain(std::vector<Vertex>& v) {
+    // Broad grass verge with subtle, individually shaded undulations.
+    for (int side : {-1,1}) {
+        for (int i=0;i<14;++i) {
+            const float z0=-120.0f+i*9.5f;
+            const float z1=z0+9.5f;
+            const float x0=side*(ROAD_HALF_WIDTH+0.15f);
+            const float x1=side*72.0f;
+            const float h0=0.06f*std::sin(z0*0.11f);
+            const float h1=0.06f*std::sin(z1*0.11f);
+            quad(v,{x0, h0,z0},{x1,h0+0.05f,z0},
+                   {x1,h1+0.05f,z1},{x0,h1,z1},{0,1,0},1,8,4);
+        }
+
+        // Faceted procedural mountain ridges behind the tree line.
+        for (int i=0;i<11;++i) {
+            const float z=-115.0f+i*10.0f;
+            const float peakX=side*(27.0f+4.0f*std::sin(i*1.7f));
+            const float peakY=10.0f+5.0f*std::sin(i*2.13f)+2.0f*std::cos(i*0.71f);
+            const float edgeX=side*72.0f;
+            triangle(v,{side*13.0f,0.2f,z+9.0f},{edgeX,0.2f,z+9.0f},
+                       {peakX,peakY,z},{0.1f,0.8f,0.3f},7,0,0.63f,0.70f,0.72f);
+            triangle(v,{side*13.0f,0.2f,z-1.0f},{peakX,peakY,z},
+                       {edgeX,0.2f,z-1.0f},{0.1f,0.8f,0.3f},7,0,0.48f,0.57f,0.60f);
+        }
+    }
+}
+
+void buildRoad(std::vector<Vertex>& v, float distance) {
+    quad(v,{-ROAD_HALF_WIDTH,0.0f,17.0f},{ROAD_HALF_WIDTH,0.0f,17.0f},
+           {ROAD_HALF_WIDTH,0.0f,-135.0f},{-ROAD_HALF_WIDTH,0.0f,-135.0f},
+           {0,1,0},0,2,42);
+    // Shoulder strips and edge paint.
+    for (float side : {-1.0f,1.0f}) {
+        quad(v,{side*5.2f,0.018f,17},{side*5.55f,0.018f,17},
+               {side*5.55f,0.018f,-135},{side*5.2f,0.018f,-135},
+               {0,1,0},7,1,38);
+        quad(v,{side*5.0f,0.025f,17},{side*5.08f,0.025f,17},
+               {side*5.08f,0.025f,-135},{side*5.0f,0.025f,-135},
+               {0,1,0},6,1,40);
+    }
+    for (int i=0;i<18;++i) {
+        const float z=10.0f-std::fmod(i*8.0f+distance*0.75f,144.0f);
+        quad(v,{-0.10f,0.032f,z},{0.10f,0.032f,z},
+               {0.10f,0.032f,z-3.0f},{-0.10f,0.032f,z-3.0f},
+               {0,1,0},6,1,1,0,0.88f,0.84f,0.68f);
+    }
+}
+
+void buildEnvironment(std::vector<Vertex>& v, const GameState& game) {
+    buildTerrain(v);
+    buildRoad(v,game.worldDistance);
+
+    for (int i=0;i<18;++i) {
+        const float z=-8.0f-std::fmod(i*7.0f+game.worldDistance,112.0f);
+        const float size=1.0f+0.24f*std::sin(i*2.1f);
+        addTree(v,-(8.0f+0.4f*std::sin(i))*1.0f,z,size);
+        addTree(v, (8.0f+0.4f*std::cos(i*1.3f)),z-2.2f,size*1.1f);
+        if (i%2==0) {
+            addRock(v,-(6.6f+0.7f*std::sin(i)),z-3.1f,0.55f);
+            addRock(v, (6.7f+0.6f*std::cos(i)),z-5.0f,0.48f);
+        }
+        if (i%4==0) {
+            addStreetLight(v,-7.1f,z-2.0f);
+            addStreetLight(v, 7.1f,z-2.0f);
+        }
+    }
+
+    // Guard rails, posts and reflectors.
+    for (float side : {-1.0f,1.0f}) {
+        box(v,{side*5.9f,0.82f,-53.0f},{0.12f,0.16f,116.0f},6);
+        for (int i=0;i<24;++i) {
+            const float z=-2.0f-i*4.8f;
+            box(v,{side*5.9f,0.43f,z},{0.12f,0.86f,0.12f},6);
+            if (i%2==0)
+                box(v,{side*5.98f,0.91f,z},{0.025f,0.10f,0.24f},6,
+                    0.32f,1.0f,0.70f,0.18f);
+        }
+    }
+
+    // Roadside warning signs and lane-side delineators.
+    for (float side : {-1.0f,1.0f}) {
+        const float z=-33.0f;
+        box(v,{side*7.0f,1.4f,z},{0.12f,2.8f,0.12f},6);
+        box(v,{side*7.0f,3.05f,z},{1.1f,0.75f,0.10f},6,0,0.95f,0.82f,0.25f);
+        for (int i=0;i<10;++i) {
+            const float p=-3.0f-i*11.0f;
+            box(v,{side*5.45f,0.34f,p},{0.16f,0.68f,0.18f},7,
+                0.10f,0.96f,0.90f,0.62f);
+        }
+    }
+
+    // Distant traffic adds scale and motion cues.
+    addCar(v,-2.0f,-38.0f,0.78f,false,0.10f,0.28f,0.62f);
+    addCar(v, 2.0f,-69.0f,0.80f,false,0.62f,0.62f,0.64f);
+    addCar(v,-1.1f,-101.0f,0.74f,false,0.62f,0.12f,0.08f);
+}
+
+void buildPlayer(std::vector<Vertex>& v, const GameState& game) {
+    addCar(v,game.carOffset*3.0f,1.4f,1.12f,true,0.62f,0.035f,0.055f);
+    // Contact shadow under the car.
+    sphere(v,{game.carOffset*3.0f,0.035f,1.4f},{1.25f,0.035f,2.0f},0,5,9,
+           0,0.20f,0.20f,0.22f);
+}
+
+void buildTextureAtlas(GameState& game) {
+    constexpr int W=256,H=256,TW=64,TH=128;
+    std::vector<uint8_t> pixels(W*H*4);
+    for (int mat=0;mat<8;++mat) {
+        const int ox=(mat%4)*TW, oy=(mat/4)*TH;
+        for (int y=0;y<TH;++y) for (int x=0;x<TW;++x) {
+            const float n=std::sin((x*12.9898f+y*78.233f+mat*37.719f))*43758.5453f;
+            const float noise=(n-std::floor(n))*1.0f;
+            float r=0.2f,g=0.2f,b=0.2f;
+            switch(mat) {
+                case 0: r=0.105f+noise*0.12f; g=0.115f+noise*0.12f; b=0.125f+noise*0.13f; break;
+                case 1: r=0.10f+noise*0.15f; g=0.27f+noise*0.34f; b=0.075f+noise*0.12f; break;
+                case 2: r=0.20f+noise*0.20f; g=0.085f+noise*0.09f; b=0.035f+noise*0.05f; break;
+                case 3: r=0.035f+noise*0.08f; g=0.20f+noise*0.28f; b=0.055f+noise*0.10f; break;
+                case 4: r=0.42f+noise*0.10f; g=0.025f+noise*0.025f; b=0.045f+noise*0.035f; break;
+                case 5: r=0.07f+noise*0.08f; g=0.22f+noise*0.12f; b=0.31f+noise*0.18f; break;
+                case 6: r=0.28f+noise*0.32f; g=0.30f+noise*0.32f; b=0.32f+noise*0.32f; break;
+                default:r=0.28f+noise*0.18f; g=0.31f+noise*0.17f; b=0.29f+noise*0.16f; break;
+            }
+            if (mat==0 && ((x*7+y*3)%97)<2) { r+=0.10f;g+=0.10f;b+=0.10f; }
+            if (mat==1 && (y%19==0 || x%23==0)) { g*=0.74f; }
+            if (mat==2 && (x%8==0)) { r*=0.62f;g*=0.60f;b*=0.56f; }
+            if (mat==6 && (y%16==0)) { r*=0.72f;g*=0.72f;b*=0.72f; }
+            const int idx=((oy+y)*W+(ox+x))*4;
+            pixels[idx]=static_cast<uint8_t>(std::clamp(r,0.0f,1.0f)*255);
+            pixels[idx+1]=static_cast<uint8_t>(std::clamp(g,0.0f,1.0f)*255);
+            pixels[idx+2]=static_cast<uint8_t>(std::clamp(b,0.0f,1.0f)*255);
+            pixels[idx+3]=255;
+        }
+    }
+    glGenTextures(1,&game.atlas);
+    glBindTexture(GL_TEXTURE_2D,game.atlas);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,W,H,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,0);
+}
+
+GLuint compileShader(GLenum type,const char* source) {
+    GLuint shader=glCreateShader(type);
+    glShaderSource(shader,1,&source,nullptr);
     glCompileShader(shader);
-
-    GLint compiled = GL_FALSE;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-    if (compiled != GL_TRUE) {
-        GLint length = 0;
-        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
-        std::vector<char> log(static_cast<size_t>(std::max(1, length)));
-        glGetShaderInfoLog(shader, length, nullptr, log.data());
-        LOGE("Shader compilation failed: %s", log.data());
-        glDeleteShader(shader);
-        return 0;
+    GLint ok=GL_FALSE;
+    glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);
+    if(ok!=GL_TRUE) {
+        GLint len=0; glGetShaderiv(shader,GL_INFO_LOG_LENGTH,&len);
+        std::vector<char> log(static_cast<size_t>(std::max(1,len)));
+        glGetShaderInfoLog(shader,len,nullptr,log.data());
+        LOGE("Shader compilation failed: %s",log.data());
+        glDeleteShader(shader); return 0;
     }
     return shader;
 }
 
 GLuint createProgram() {
-    static const char* vertexSource =
-        "attribute vec2 aPosition;\n"
-        "attribute vec4 aColor;\n"
-        "varying vec4 vColor;\n"
-        "void main() { gl_Position = vec4(aPosition, 0.0, 1.0); vColor = aColor; }\n";
+    static const char* vs =
+        "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUV;\\n"
+        "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\\n"
+        "uniform mat4 uProjection; uniform mat4 uView;\\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
+        "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\\n"
+        " vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\\n"
+        " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\\n"
+        " gl_Position=uProjection*viewPos; }\\n";
+    static const char* fs =
+        "precision mediump float; uniform sampler2D uAtlas; uniform float uTime;\\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\\n"
+        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\\n"
+        " vec2 uv=(vec2(col,row)+localUV)/vec2(4.0,2.0);\\n"
+        " float warp=sin(vUV.y*21.0+uTime*1.7)*0.0025;\\n"
+        " if(vMaterial<0.5 || (vMaterial>4.5 && vMaterial<5.5)) uv.x+=warp;\\n"
+        " vec4 tex=texture2D(uAtlas,uv)*vColor;\\n"
+        " vec3 N=normalize(vNormal); vec3 L=normalize(vec3(-0.35,0.78,0.52));\\n"
+        " vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\\n"
+        " float diff=max(dot(N,L),0.0);\\n"
+        " float spec=pow(max(dot(N,H),0.0),mix(18.0,72.0,step(3.5,vMaterial)))*0.28;\\n"
+        " vec3 lit=tex.rgb*(0.34+0.78*diff)+vec3(spec);\\n"
+        " lit+=tex.rgb*vEmission;\\n"
+        " float dist=length(vViewPosition); float fog=smoothstep(38.0,118.0,dist);\\n"
+        " vec3 fogColor=vec3(0.66,0.75,0.79); lit=mix(lit,fogColor,fog);\\n"
+        " gl_FragColor=vec4(lit,tex.a); }\\n";
 
-    static const char* fragmentSource =
-        "precision mediump float;\n"
-        "varying vec4 vColor;\n"
-        "void main() { gl_FragColor = vColor; }\n";
-
-    const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexSource);
-    const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
-    if (!vertex || !fragment) {
-        if (vertex) glDeleteShader(vertex);
-        if (fragment) glDeleteShader(fragment);
-        return 0;
-    }
-
-    const GLuint program = glCreateProgram();
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
+    const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
+    const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fs);
+    if(!vert||!frag) { if(vert)glDeleteShader(vert);if(frag)glDeleteShader(frag);return 0; }
+    const GLuint program=glCreateProgram();
+    glAttachShader(program,vert); glAttachShader(program,frag);
+    glBindAttribLocation(program,0,"aPosition");
+    glBindAttribLocation(program,1,"aNormal");
+    glBindAttribLocation(program,2,"aUV");
+    glBindAttribLocation(program,3,"aMaterial");
+    glBindAttribLocation(program,4,"aColor");
+    glBindAttribLocation(program,5,"aEmission");
     glLinkProgram(program);
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-
-    GLint linked = GL_FALSE;
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (linked != GL_TRUE) {
-        GLint length = 0;
-        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
-        std::vector<char> log(static_cast<size_t>(std::max(1, length)));
-        glGetProgramInfoLog(program, length, nullptr, log.data());
-        LOGE("Program link failed: %s", log.data());
-        glDeleteProgram(program);
-        return 0;
+    glDeleteShader(vert); glDeleteShader(frag);
+    GLint ok=GL_FALSE; glGetProgramiv(program,GL_LINK_STATUS,&ok);
+    if(ok!=GL_TRUE) {
+        GLint len=0;glGetProgramiv(program,GL_INFO_LOG_LENGTH,&len);
+        std::vector<char> log(static_cast<size_t>(std::max(1,len)));
+        glGetProgramInfoLog(program,len,nullptr,log.data());
+        LOGE("Program link failed: %s",log.data());glDeleteProgram(program);return 0;
     }
     return program;
 }
 
-bool initialiseDisplay(GameState& game, ANativeWindow* window) {
-    game.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (game.display == EGL_NO_DISPLAY) {
-        LOGE("Unable to get EGL display");
-        return false;
+void bindVertexLayout(GameState& game) {
+    glBindBuffer(GL_ARRAY_BUFFER,game.vbo);
+    const GLsizei stride=static_cast<GLsizei>(sizeof(Vertex));
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    glEnableVertexAttribArray(3);
+    glEnableVertexAttribArray(4);
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,px)));
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,nx)));
+    glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,u)));
+    glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,material)));
+    glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,cr)));
+    glVertexAttribPointer(5,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,emission)));
+}
+
+void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
+                  const Mat4& projection,const Mat4& view,bool depthTest) {
+    if(vertices.empty()) return;
+    glUseProgram(game.program);
+    glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
+    glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+    glUniform1f(game.locTime,game.timeSeconds);
+    glUniform1i(game.locTexture,0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D,game.atlas);
+    glBindBuffer(GL_ARRAY_BUFFER,game.vbo);
+    glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(vertices.size()*sizeof(Vertex)),
+                 vertices.data(),GL_DYNAMIC_DRAW);
+    bindVertexLayout(game);
+    if(depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(vertices.size()));
+    for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
+}
+
+void addOverlayRect(std::vector<Vertex>& v,float x0,float y0,float x1,float y1,
+                    float r,float g,float b,float alpha,float emission=0) {
+    quad(v,{x0,y0,0},{x1,y0,0},{x1,y1,0},{x0,y1,0},{0,0,1},6,1,1,
+         emission,r,g,b);
+    // alpha is carried in the vertex colour's alpha channel.
+    for(size_t i=v.size()-6;i<v.size();++i) v[i].ca=alpha;
+}
+
+void drawOverlay(GameState& game) {
+    std::vector<Vertex> ui;
+    const float bar=-0.92f+0.62f*(game.speed/180.0f);
+    addOverlayRect(ui,-0.95f,0.84f,0.70f,0.94f,0.025f,0.04f,0.055f,0.72f);
+    addOverlayRect(ui,-0.93f,0.865f,bar,0.915f,0.11f,0.78f,0.95f,1.0f,0.18f);
+    addOverlayRect(ui,-0.96f,-0.92f,-0.68f,-0.68f,0.15f,0.20f,0.25f,0.72f);
+    addOverlayRect(ui,0.66f,-0.92f,0.96f,-0.68f,0.08f,0.48f,0.24f,
+                   game.throttle?0.95f:0.65f,game.throttle?0.15f:0.0f);
+    addOverlayRect(ui,0.66f,0.68f,0.96f,0.91f,0.54f,0.10f,0.10f,
+                   game.brake?0.95f:0.62f,game.brake?0.1f:0.0f);
+    drawVertices(game,ui,identityMatrix(),identityMatrix(),false);
+}
+
+bool initialiseDisplay(GameState& game,ANativeWindow* window) {
+    game.display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if(game.display==EGL_NO_DISPLAY) { LOGE("eglGetDisplay failed");return false; }
+    if(eglInitialize(game.display,nullptr,nullptr)!=EGL_TRUE) {
+        LOGE("eglInitialize failed: 0x%x",eglGetError());game.display=EGL_NO_DISPLAY;return false;
+    }
+    const EGLint attrs[]={EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_SURFACE_TYPE,EGL_WINDOW_BIT,
+        EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_DEPTH_SIZE,16,EGL_NONE};
+    EGLConfig config=nullptr;EGLint count=0;
+    if(eglChooseConfig(game.display,attrs,&config,1,&count)!=EGL_TRUE||count==0) {
+        LOGE("No EGL config with depth buffer");return false;
+    }
+    EGLint format=0;eglGetConfigAttrib(game.display,config,EGL_NATIVE_VISUAL_ID,&format);
+    ANativeWindow_setBuffersGeometry(window,0,0,format);
+    game.surface=eglCreateWindowSurface(game.display,config,window,nullptr);
+    if(game.surface==EGL_NO_SURFACE) { LOGE("eglCreateWindowSurface failed: 0x%x",eglGetError());return false; }
+    const EGLint ctxAttrs[]={EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE};
+    game.context=eglCreateContext(game.display,config,EGL_NO_CONTEXT,ctxAttrs);
+    if(game.context==EGL_NO_CONTEXT||
+       eglMakeCurrent(game.display,game.surface,game.surface,game.context)!=EGL_TRUE) {
+        LOGE("eglCreateContext/eglMakeCurrent failed: 0x%x",eglGetError());return false;
     }
 
-    if (eglInitialize(game.display, nullptr, nullptr) != EGL_TRUE) {
-        LOGE("Unable to initialise EGL");
-        game.display = EGL_NO_DISPLAY;
-        return false;
-    }
-
-    const EGLint configAttributes[] = {
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-        EGL_ALPHA_SIZE, 8, EGL_NONE
-    };
-
-    EGLConfig config = nullptr;
-    EGLint configCount = 0;
-    if (eglChooseConfig(game.display, configAttributes, &config, 1, &configCount) != EGL_TRUE ||
-        configCount == 0) {
-        LOGE("No compatible EGL configuration");
-        return false;
-    }
-
-    EGLint format = 0;
-    eglGetConfigAttrib(game.display, config, EGL_NATIVE_VISUAL_ID, &format);
-    ANativeWindow_setBuffersGeometry(window, 0, 0, format);
-
-    game.surface = eglCreateWindowSurface(game.display, config, window, nullptr);
-    if (game.surface == EGL_NO_SURFACE) {
-        LOGE("Unable to create EGL surface: 0x%x", eglGetError());
-        return false;
-    }
-
-    const EGLint contextAttributes[] = {
-        EGL_CONTEXT_CLIENT_VERSION, 2,
-        EGL_NONE
-    };
-    game.context = eglCreateContext(game.display, config, EGL_NO_CONTEXT, contextAttributes);
-    if (game.context == EGL_NO_CONTEXT ||
-        eglMakeCurrent(game.display, game.surface, game.surface, game.context) != EGL_TRUE) {
-        LOGE("Unable to create or activate GLES2 context");
-        return false;
-    }
-
-    game.width = ANativeWindow_getWidth(window);
-    game.height = ANativeWindow_getHeight(window);
-    game.program = createProgram();
-    if (!game.program) return false;
-
-    game.positionLocation = glGetAttribLocation(game.program, "aPosition");
-    game.colorLocation = glGetAttribLocation(game.program, "aColor");
-    glViewport(0, 0, game.width, game.height);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    game.previousFrame = std::chrono::steady_clock::now();
-    LOGI("OpenGL ES2 renderer initialised: %dx%d", game.width, game.height);
+    game.width=ANativeWindow_getWidth(window);
+    game.height=ANativeWindow_getHeight(window);
+    game.program=createProgram();
+    if(!game.program) return false;
+    game.locProjection=glGetUniformLocation(game.program,"uProjection");
+    game.locView=glGetUniformLocation(game.program,"uView");
+    game.locTime=glGetUniformLocation(game.program,"uTime");
+    game.locTexture=glGetUniformLocation(game.program,"uAtlas");
+    glGenBuffers(1,&game.vbo);
+    buildTextureAtlas(game);
+    glViewport(0,0,game.width,game.height);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    game.previousFrame=std::chrono::steady_clock::now();
+    LOGI("Speedworld renderer ready: %dx%d | %s",game.width,game.height,
+         reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
     return true;
 }
 
 void shutdownDisplay(GameState& game) {
-    if (game.display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(game.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (game.program) glDeleteProgram(game.program);
-        if (game.context != EGL_NO_CONTEXT) eglDestroyContext(game.display, game.context);
-        if (game.surface != EGL_NO_SURFACE) eglDestroySurface(game.display, game.surface);
+    if(game.display!=EGL_NO_DISPLAY) {
+        eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        if(game.vbo) glDeleteBuffers(1,&game.vbo);
+        if(game.atlas) glDeleteTextures(1,&game.atlas);
+        if(game.program) glDeleteProgram(game.program);
+        if(game.context!=EGL_NO_CONTEXT) eglDestroyContext(game.display,game.context);
+        if(game.surface!=EGL_NO_SURFACE) eglDestroySurface(game.display,game.surface);
         eglTerminate(game.display);
     }
-    game.display = EGL_NO_DISPLAY;
-    game.surface = EGL_NO_SURFACE;
-    game.context = EGL_NO_CONTEXT;
-    game.program = 0;
+    game.display=EGL_NO_DISPLAY;game.surface=EGL_NO_SURFACE;game.context=EGL_NO_CONTEXT;
+    game.program=0;game.vbo=0;game.atlas=0;
 }
 
 void updateGame(GameState& game) {
-    const auto now = std::chrono::steady_clock::now();
-    float dt = std::chrono::duration<float>(now - game.previousFrame).count();
-    game.previousFrame = now;
-    dt = std::clamp(dt, 0.0f, 0.05f);
-
-    if (game.throttle && !game.brake) {
-        game.speed = std::min(180.0f, game.speed + 58.0f * dt);
-    } else if (game.brake) {
-        game.speed = std::max(0.0f, game.speed - 115.0f * dt);
-    } else {
-        game.speed = std::max(0.0f, game.speed - 13.0f * dt);
-    }
-
-    game.carOffset = std::clamp(game.carOffset + game.steering * dt * (0.75f + game.speed * 0.003f),
-                                -0.62f, 0.62f);
-    game.roadScroll = std::fmod(game.roadScroll + game.speed * dt * 0.004f, 1.0f);
+    const auto now=std::chrono::steady_clock::now();
+    float dt=std::chrono::duration<float>(now-game.previousFrame).count();
+    game.previousFrame=now;dt=std::clamp(dt,0.0f,0.045f);
+    game.timeSeconds+=dt;
+    if(game.throttle&&!game.brake) game.speed=std::min(180.0f,game.speed+52.0f*dt);
+    else if(game.brake) game.speed=std::max(0.0f,game.speed-125.0f*dt);
+    else game.speed=std::max(0.0f,game.speed-11.0f*dt);
+    game.carOffset=std::clamp(game.carOffset+game.steering*dt*(0.58f+game.speed*0.0026f),-0.83f,0.83f);
+    game.worldDistance=std::fmod(game.worldDistance+game.speed*dt*0.17f,112.0f);
 }
 
-void drawGame(GameState& game) {
-    if (!game.program) return;
+void render(GameState& game) {
+    if(!game.program||game.display==EGL_NO_DISPLAY) return;
+    glViewport(0,0,game.width,game.height);
+    glClearColor(0.60f,0.72f,0.79f,1.0f);
+    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
 
-    std::vector<float> vertices;
-    vertices.reserve(1800);
+    const float carX=game.carOffset*3.0f;
+    const Vec3 eye={carX*0.30f,4.05f,9.2f};
+    const Vec3 target={carX*0.18f,1.15f,-16.0f};
+    const Mat4 projection=perspective(62.0f,
+        static_cast<float>(game.width)/static_cast<float>(std::max(1,game.height)),
+        0.1f,180.0f);
+    const Mat4 view=lookAt(eye,target,{0,1,0});
 
-    // A simple sky, grass verge and perspective road.
-    addRect(vertices, -1.0f, -1.0f, 1.0f, 0.18f, 0.18f, 0.43f, 0.23f);
-    addRect(vertices, -1.0f, 0.18f, 1.0f, 1.0f, 0.40f, 0.69f, 0.88f);
-
-    addTriangle(vertices, -0.27f, 0.19f, 0.27f, 0.19f, 0.96f, -1.0f, 0.18f, 0.19f, 0.22f);
-    addTriangle(vertices, -0.27f, 0.19f, 0.96f, -1.0f, -0.96f, -1.0f, 0.18f, 0.19f, 0.22f);
-
-    // Road shoulders and edge lines.
-    addTriangle(vertices, -0.30f, 0.19f, -0.27f, 0.19f, -0.96f, -1.0f, 0.88f, 0.83f, 0.66f);
-    addTriangle(vertices, 0.27f, 0.19f, 0.30f, 0.19f, 0.96f, -1.0f, 0.88f, 0.83f, 0.66f);
-
-    // Stylised roadside trees.
-    for (int i = 0; i < 5; ++i) {
-        const float y = 0.12f - static_cast<float>(i) * 0.22f;
-        const float scale = 1.0f - static_cast<float>(i) * 0.12f;
-        const float leftX = -0.48f - static_cast<float>(i) * 0.095f;
-        const float rightX = -leftX;
-        const float trunkW = 0.025f * scale;
-        addRect(vertices, leftX - trunkW, y - 0.18f * scale, leftX + trunkW, y,
-                0.30f, 0.18f, 0.09f);
-        addTriangle(vertices, leftX - 0.10f * scale, y - 0.01f,
-                    leftX, y + 0.19f * scale, leftX + 0.10f * scale, y - 0.01f,
-                    0.06f, 0.31f, 0.15f);
-        addRect(vertices, rightX - trunkW, y - 0.18f * scale, rightX + trunkW, y,
-                0.30f, 0.18f, 0.09f);
-        addTriangle(vertices, rightX - 0.10f * scale, y - 0.01f,
-                    rightX, y + 0.19f * scale, rightX + 0.10f * scale, y - 0.01f,
-                    0.06f, 0.31f, 0.15f);
+    std::vector<Vertex> world;
+    world.reserve(50000);
+    buildEnvironment(world,game);
+    buildPlayer(world,game);
+    drawVertices(game,world,projection,view,true);
+    drawOverlay(game);
+    if(eglSwapBuffers(game.display,game.surface)!=EGL_TRUE) {
+        LOGE("eglSwapBuffers failed: 0x%x",eglGetError());
+        game.animating=false;
     }
-
-    // Moving dashed centre line gives a basic sense of forward motion.
-    for (int i = 0; i < 7; ++i) {
-        float t = std::fmod(static_cast<float>(i) / 7.0f + game.roadScroll, 1.0f);
-        float y = 0.17f - t * 1.12f;
-        float halfWidth = 0.006f + t * 0.018f;
-        float dashHeight = 0.018f + t * 0.050f;
-        addRect(vertices, -halfWidth, y - dashHeight, halfWidth, y,
-                0.94f, 0.93f, 0.83f);
-    }
-
-    // Player vehicle: wheels, body, cabin and highlights.
-    const float cx = game.carOffset;
-    addRect(vertices, cx - 0.145f, -0.88f, cx - 0.085f, -0.59f, 0.035f, 0.04f, 0.05f);
-    addRect(vertices, cx + 0.085f, -0.88f, cx + 0.145f, -0.59f, 0.035f, 0.04f, 0.05f);
-    addRect(vertices, cx - 0.125f, -0.89f, cx + 0.125f, -0.55f, 0.72f, 0.08f, 0.10f);
-    addTriangle(vertices, cx - 0.105f, -0.64f, cx + 0.105f, -0.64f,
-                cx + 0.078f, -0.51f, 0.12f, 0.21f, 0.29f);
-    addTriangle(vertices, cx - 0.105f, -0.64f, cx + 0.078f, -0.51f,
-                cx - 0.078f, -0.51f, 0.12f, 0.21f, 0.29f);
-    addRect(vertices, cx - 0.095f, -0.88f, cx - 0.045f, -0.84f, 1.0f, 0.78f, 0.30f);
-    addRect(vertices, cx + 0.045f, -0.88f, cx + 0.095f, -0.84f, 1.0f, 0.78f, 0.30f);
-
-    // Minimal HUD: speed bar and touch-control zones.
-    addRect(vertices, -0.94f, 0.83f, -0.58f, 0.91f, 0.04f, 0.06f, 0.08f, 0.70f);
-    addRect(vertices, -0.93f, 0.845f, -0.93f + 0.34f * (game.speed / 180.0f), 0.895f,
-            0.20f, 0.82f, 0.97f, 0.95f);
-
-    addRect(vertices, -0.96f, -0.96f, -0.70f, -0.73f,
-            0.12f, 0.18f, 0.24f, 0.50f);
-    addRect(vertices, -0.28f, -0.96f, 0.28f, -0.73f,
-            game.throttle ? 0.08f : 0.12f, game.throttle ? 0.54f : 0.18f,
-            game.throttle ? 0.27f : 0.24f, 0.62f);
-    addRect(vertices, 0.70f, -0.96f, 0.96f, -0.73f,
-            0.12f, 0.18f, 0.24f, 0.50f);
-    addRect(vertices, 0.76f, 0.76f, 0.96f, 0.92f,
-            game.brake ? 0.85f : 0.35f, 0.12f, 0.12f, 0.65f);
-
-    glViewport(0, 0, game.width, game.height);
-    glClearColor(0.40f, 0.69f, 0.88f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glUseProgram(game.program);
-
-    glEnableVertexAttribArray(static_cast<GLuint>(game.positionLocation));
-    glEnableVertexAttribArray(static_cast<GLuint>(game.colorLocation));
-    constexpr GLsizei stride = static_cast<GLsizei>(6 * sizeof(float));
-    glVertexAttribPointer(static_cast<GLuint>(game.positionLocation), 2, GL_FLOAT, GL_FALSE,
-                          stride, vertices.data());
-    glVertexAttribPointer(static_cast<GLuint>(game.colorLocation), 4, GL_FLOAT, GL_FALSE,
-                          stride, vertices.data() + 2);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 6));
-    glDisableVertexAttribArray(static_cast<GLuint>(game.positionLocation));
-    glDisableVertexAttribArray(static_cast<GLuint>(game.colorLocation));
 }
 
-void handleCommand(android_app* app, int32_t command) {
-    auto* game = static_cast<GameState*>(app->userData);
-    if (!game) return;
-
-    switch (command) {
+void handleCommand(android_app* app,int32_t command) {
+    auto* game=static_cast<GameState*>(app->userData);
+    if(!game) return;
+    switch(command) {
         case APP_CMD_INIT_WINDOW:
-            if (app->window && initialiseDisplay(*game, app->window)) {
-                game->animating = true;
-            } else {
-                LOGE("Window initialisation failed");
+            if(app->window) {
+                if(game->display!=EGL_NO_DISPLAY) shutdownDisplay(*game);
+                if(initialiseDisplay(*game,app->window)) game->animating=true;
+                else { LOGE("Renderer initialisation failed");shutdownDisplay(*game); }
             }
             break;
         case APP_CMD_TERM_WINDOW:
-            game->animating = false;
-            shutdownDisplay(*game);
-            break;
+            game->animating=false;shutdownDisplay(*game);break;
         case APP_CMD_GAINED_FOCUS:
-            game->animating = app->window != nullptr && game->display != EGL_NO_DISPLAY;
-            break;
+            game->animating=app->window!=nullptr&&game->display!=EGL_NO_DISPLAY;break;
         case APP_CMD_LOST_FOCUS:
-            game->animating = false;
-            break;
-        default:
-            break;
+            game->animating=false;break;
+        default:break;
     }
 }
 
-int32_t handleInput(android_app* app, AInputEvent* event) {
-    auto* game = static_cast<GameState*>(app->userData);
-    if (!game || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
-
-    const int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
-    if (action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_CANCEL) {
-        game->steering = 0.0f;
-        game->throttle = false;
-        game->brake = false;
-        return 1;
+int32_t handleInput(android_app* app,AInputEvent* event) {
+    auto* game=static_cast<GameState*>(app->userData);
+    if(!game||AInputEvent_getType(event)!=AINPUT_EVENT_TYPE_MOTION) return 0;
+    const int32_t action=AMotionEvent_getAction(event)&AMOTION_EVENT_ACTION_MASK;
+    if(action==AMOTION_EVENT_ACTION_UP||action==AMOTION_EVENT_ACTION_CANCEL||
+       action==AMOTION_EVENT_ACTION_POINTER_UP) {
+        if(action==AMOTION_EVENT_ACTION_UP||action==AMOTION_EVENT_ACTION_CANCEL) {
+            game->steering=0;game->throttle=false;game->brake=false;
+        }
     }
-
-    if (action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_MOVE ||
-        action == AMOTION_EVENT_ACTION_POINTER_DOWN) {
-        const float x = AMotionEvent_getX(event, 0);
-        const float y = AMotionEvent_getY(event, 0);
-        const float xRatio = x / static_cast<float>(std::max(1, game->width));
-        const float yRatio = y / static_cast<float>(std::max(1, game->height));
-
-        game->steering = xRatio < 0.32f ? -1.0f : (xRatio > 0.68f ? 1.0f : 0.0f);
-        game->throttle = yRatio > 0.58f && xRatio >= 0.32f && xRatio <= 0.68f;
-        game->brake = xRatio > 0.72f && yRatio < 0.28f;
-        return 1;
+    if(action==AMOTION_EVENT_ACTION_DOWN||action==AMOTION_EVENT_ACTION_MOVE||
+       action==AMOTION_EVENT_ACTION_POINTER_DOWN) {
+        game->steering=0;game->throttle=false;game->brake=false;
+        const size_t count=static_cast<size_t>(AMotionEvent_getPointerCount(event));
+        for(size_t i=0;i<count;++i) {
+            const float x=AMotionEvent_getX(event,static_cast<size_t>(i));
+            const float y=AMotionEvent_getY(event,static_cast<size_t>(i));
+            const float xr=x/static_cast<float>(std::max(1,game->width));
+            const float yr=y/static_cast<float>(std::max(1,game->height));
+            if(xr<0.50f) game->steering=(xr<0.25f)?-1.0f:1.0f;
+            else if(yr>0.50f) game->throttle=true;
+            else game->brake=true;
+        }
     }
-    return 0;
+    return 1;
 }
 
 } // namespace
 
 void android_main(android_app* app) {
     GameState game;
-    app->userData = &game;
-    app->onAppCmd = handleCommand;
-    app->onInputEvent = handleInput;
+    app->userData=&game;
+    app->onAppCmd=handleCommand;
+    app->onInputEvent=handleInput;
+    LOGI("Speedworld native C++ application entry reached");
 
-    LOGI("Speedworld native C++ test started");
-
-    while (!app->destroyRequested) {
-        int events = 0;
-        android_poll_source* source = nullptr;
-        const int timeout = game.animating ? 0 : -1;
-
-        while (ALooper_pollOnce(timeout, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0) {
-            if (source) source->process(app, source);
-            if (app->destroyRequested) break;
-            if (timeout == 0) break;
-        }
-
-        if (game.animating && game.display != EGL_NO_DISPLAY) {
+    while(!app->destroyRequested) {
+        int events=0;
+        android_poll_source* source=nullptr;
+        const int timeout=game.animating?0:-1;
+        const int result=ALooper_pollOnce(timeout,nullptr,&events,reinterpret_cast<void**>(&source));
+        if(result>=0&&source) source->process(app,source);
+        if(app->destroyRequested) break;
+        if(game.animating) {
             updateGame(game);
-            drawGame(game);
-            if (eglSwapBuffers(game.display, game.surface) != EGL_TRUE) {
-                LOGE("eglSwapBuffers failed: 0x%x", eglGetError());
-                game.animating = false;
-            }
+            render(game);
         }
     }
-
     shutdownDisplay(game);
-    LOGI("Speedworld native C++ test stopped");
+    LOGI("Speedworld native C++ application stopped");
 }
