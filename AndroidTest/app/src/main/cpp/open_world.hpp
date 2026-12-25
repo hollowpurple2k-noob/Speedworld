@@ -672,21 +672,27 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
         const float spinC=std::cos(game.wheelRotation),spinS=std::sin(game.wheelRotation);
         for(size_t wheel=0;wheel<4;++wheel) {
             const Vec3 centre=vehicle.wheelCentres[wheel];
+            const float steerAngle=(selected==4&&wheel<2)?game.steering*0.42f:0.0f;
+            const float steerC=std::cos(steerAngle),steerS=std::sin(steerAngle);
             for(const Vertex& source:vehicle.wheels[wheel]) {
                 Vertex v=source;
                 const float localY=spinC*source.py+spinS*source.pz;
                 const float localZ=-spinS*source.py+spinC*source.pz;
-                const float lx=centre.x+source.px;
+                const float rawX=centre.x+source.px;
+                const float rawZ=centre.z+localZ;
+                const float lx=steerC*rawX+steerS*rawZ;
                 const float ly=centre.y+localY;
-                const float lz=-(centre.z+localZ);
+                const float lz=-( -steerS*rawX+steerC*rawZ );
                 const float ny=spinC*source.ny+spinS*source.nz;
-                const float nz=-( -spinS*source.ny+spinC*source.nz );
+                const float rawNormalZ=-( -spinS*source.ny+spinC*source.nz );
+                const float normalX=steerC*source.nx+steerS*rawNormalZ;
+                const float normalZ=-steerS*source.nx+steerC*rawNormalZ;
                 v.px=game.worldX+cs*lx+sn*lz;
                 v.py=ground+ly;
                 v.pz=game.worldZ-sn*lx+cs*lz;
-                v.nx=cs*source.nx+sn*nz;
+                v.nx=cs*normalX+sn*normalZ;
                 v.ny=ny;
-                v.nz=-sn*source.nx+cs*nz;
+                v.nz=-sn*normalX+cs*normalZ;
                 out.push_back(v);
             }
         }
@@ -755,7 +761,10 @@ inline void updateDriving(GameState& game,float dt) {
         }
     }
     game.speed=std::hypot(game.velocityX,game.velocityZ);
-    game.wheelRotation=std::fmod(game.wheelRotation+game.speed*dt/0.291f,6.2831853f);
+    const int activeVehicle=std::clamp(game.selectedVehicle,0,4);
+    const NativeVehicleMesh& wheelModel=game.originalVehicles[static_cast<size_t>(activeVehicle)];
+    const float wheelRadius=(wheelModel.loaded&&wheelModel.wheelRadii[0]>0.1f)?wheelModel.wheelRadii[0]:0.291f;
+    game.wheelRotation=std::fmod(game.wheelRotation+game.speed*dt/wheelRadius,6.2831853f);
     game.carOffset=0.0f;
     game.worldDistance=std::hypot(game.worldX,game.worldZ);
     game.currentElevation=height(game.worldX,game.worldZ);
