@@ -266,19 +266,20 @@ inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
             const float shades[6][3]={{0.45f,0.56f,0.68f},{0.68f,0.58f,0.36f},
                 {0.72f,0.43f,0.29f},{0.40f,0.56f,0.60f},{0.62f,0.48f,0.60f},{0.36f,0.58f,0.43f}};
             const float cr=shades[facade][0],cg=shades[facade][1],cb=shades[facade][2];
+            const float doorwayWidth=std::min(8.0f,w*0.58f);
             if(!accessible) {
                 box(out,{x,y,z},{w,h,d},7,0,cr,cg,cb);
             } else {
-                const float wall=1.4f,door=std::min(8.0f,w*0.58f),side=(w-door)*0.5f;
+                const float wall=1.4f,side=(w-doorwayWidth)*0.5f;
                 box(out,{x,base+h-wall*0.5f,z},{w,wall,d},7,0,cr,cg,cb);
                 box(out,{x,base+h*0.5f,z-d*0.5f+wall*0.5f},{w,h,wall},7,0,cr,cg,cb);
                 box(out,{x-w*0.5f+wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
                 box(out,{x+w*0.5f-wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
-                box(out,{x-side*0.5f-door*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
-                box(out,{x+side*0.5f+door*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
-                box(out,{x,base+h-0.45f,z+d*0.5f-wall*0.5f},{door,0.9f,wall},7,0,cr,cg,cb);
-                box(out,{x,base+0.12f,z},{door*0.78f,0.12f,d*0.62f},6,0.12f,0.10f,0.66f,0.80f);
-                box(out,{x,base+2.1f,z+d*0.5f+0.10f},{door*0.84f,0.12f,0.18f},6,0.4f,0.10f,0.82f,1.0f);
+                box(out,{x-side*0.5f-doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
+                box(out,{x+side*0.5f+doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
+                box(out,{x,base+h-0.45f,z+d*0.5f-wall*0.5f},{doorwayWidth,0.9f,wall},7,0,cr,cg,cb);
+                box(out,{x,base+0.12f,z},{doorwayWidth*0.78f,0.12f,d*0.62f},6,0.12f,0.10f,0.66f,0.80f);
+                box(out,{x,base+2.1f,z+d*0.5f+0.10f},{doorwayWidth*0.84f,0.12f,0.18f},6,0.4f,0.10f,0.82f,1.0f);
             }
             // Facade window ribbons, balcony bands and roof plant.
             const int floors=std::max(2,static_cast<int>(h/8.0f));
@@ -290,7 +291,7 @@ inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
             }
             box(out,{x,base+h+0.35f,z},{w*0.48f,0.7f,d*0.35f},6,0,0.28f,0.30f,0.32f);
             if(accessible) {
-                box(out,{x,base+1.8f,z+d*0.5f+0.16f},{door*0.92f,0.10f,0.12f},6,0.55f,0.10f,0.78f,0.96f);
+                box(out,{x,base+1.8f,z+d*0.5f+0.16f},{doorwayWidth*0.92f,0.10f,0.12f},6,0.55f,0.10f,0.78f,0.96f);
             }
         }
     }
