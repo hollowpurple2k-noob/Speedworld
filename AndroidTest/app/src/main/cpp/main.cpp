@@ -436,34 +436,34 @@ GLuint compileShader(GLenum type,const char* source) {
 
 GLuint createProgram() {
     static const char* vs =
-        "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUV;\\n"
-        "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\\n"
-        "uniform mat4 uProjection; uniform mat4 uView;\\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
-        "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\\n"
-        " vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\\n"
-        " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\\n"
-        " gl_Position=uProjection*viewPos; }\\n";
+        "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUV;\n"
+        "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\n"
+        "uniform mat4 uProjection; uniform mat4 uView;\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
+        "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\n"
+        " vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\n"
+        " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
+        " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
-        "precision mediump float; uniform sampler2D uAtlas; uniform float uTime;\\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
-        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\\n"
-        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\\n"
-        " vec2 uv=(vec2(col,row)+localUV)/vec2(4.0,2.0);\\n"
-        " float warp=sin(vUV.y*21.0+uTime*1.7)*0.0025;\\n"
-        " if(vMaterial<0.5 || (vMaterial>4.5 && vMaterial<5.5)) uv.x+=warp;\\n"
-        " vec4 tex=texture2D(uAtlas,uv)*vColor;\\n"
-        " vec3 N=normalize(vNormal); vec3 L=normalize(vec3(-0.35,0.78,0.52));\\n"
-        " vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\\n"
-        " float diff=max(dot(N,L),0.0);\\n"
-        " float spec=pow(max(dot(N,H),0.0),mix(18.0,72.0,step(3.5,vMaterial)))*0.28;\\n"
-        " vec3 lit=tex.rgb*(0.34+0.78*diff)+vec3(spec);\\n"
-        " lit+=tex.rgb*vEmission;\\n"
-        " float dist=length(vViewPosition); float fog=smoothstep(38.0,118.0,dist);\\n"
-        " vec3 fogColor=vec3(0.66,0.75,0.79); lit=mix(lit,fogColor,fog);\\n"
-        " gl_FragColor=vec4(lit,tex.a); }\\n";
+        "precision mediump float; uniform sampler2D uAtlas; uniform float uTime;\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
+        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
+        " vec2 uv=(vec2(col,row)+localUV)/vec2(4.0,2.0);\n"
+        " float warp=sin(vUV.y*21.0+uTime*1.7)*0.0025;\n"
+        " if(vMaterial<0.5 || (vMaterial>4.5 && vMaterial<5.5)) uv.x+=warp;\n"
+        " vec4 tex=texture2D(uAtlas,uv)*vColor;\n"
+        " vec3 N=normalize(vNormal); vec3 L=normalize(vec3(-0.35,0.78,0.52));\n"
+        " vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
+        " float diff=max(dot(N,L),0.0);\n"
+        " float spec=pow(max(dot(N,H),0.0),mix(18.0,72.0,step(3.5,vMaterial)))*0.28;\n"
+        " vec3 lit=tex.rgb*(0.34+0.78*diff)+vec3(spec);\n"
+        " lit+=tex.rgb*vEmission;\n"
+        " float dist=length(vViewPosition); float fog=smoothstep(38.0,118.0,dist);\n"
+        " vec3 fogColor=vec3(0.66,0.75,0.79); lit=mix(lit,fogColor,fog);\n"
+        " gl_FragColor=vec4(lit,tex.a); }\n";
 
     const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
     const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fs);
