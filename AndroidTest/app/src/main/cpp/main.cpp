@@ -129,6 +129,17 @@ struct GameState {
     float speed = 0.0f;
     float worldDistance = 0.0f;
     float timeSeconds = 0.0f;
+    // Open-world simulation state. Speed is metres/second; position is world-space metres.
+    GLuint worldVbo = 0;
+    std::vector<Vertex> worldVertices;
+    int worldChunkX = 999999, worldChunkZ = 999999;
+    int worldUploadedChunkX = 999998, worldUploadedChunkZ = 999998;
+    size_t worldUploadedCount = 0;
+    bool worldDirty = true;
+    float worldX = 0.0f, worldZ = 0.0f, yaw = 0.0f;
+    float velocityX = 0.0f, velocityZ = 0.0f;
+    float currentElevation = 0.0f, timeOfDay = 9.0f;
+    int currentBiome = 1;
     std::chrono::steady_clock::time_point previousFrame;
 };
 
@@ -285,6 +296,8 @@ void addCar(std::vector<Vertex>& out, float x, float z, float scale, bool player
             {0.035f,0.045f*scale,0.32f*scale},6);
     }
 }
+
+#include "open_world.hpp"
 
 void buildTerrain(std::vector<Vertex>& v) {
     // Broad grass verge with subtle, individually shaded undulations.
@@ -736,7 +749,7 @@ void addOverlayRect(std::vector<Vertex>& v,float x0,float y0,float x1,float y1,
 
 void drawOverlay(GameState& game) {
     std::vector<Vertex> ui;
-    const float bar=-0.92f+0.62f*(game.speed/180.0f);
+    const float bar=-0.92f+0.62f*std::clamp(game.speed*3.6f/290.0f,0.0f,1.0f);
     addOverlayRect(ui,-0.95f,0.84f,0.70f,0.94f,0.025f,0.04f,0.055f,0.72f);
     addOverlayRect(ui,-0.93f,0.865f,bar,0.915f,0.11f,0.78f,0.95f,1.0f,0.18f);
     addOverlayRect(ui,-0.96f,-0.92f,-0.68f,-0.68f,0.15f,0.20f,0.25f,0.72f);
@@ -800,6 +813,7 @@ void shutdownDisplay(GameState& game) {
             eglMakeCurrent(game.display,game.surface,game.surface,game.context);
         releasePostTargets(game);
         if(game.vbo) glDeleteBuffers(1,&game.vbo);
+        if(game.worldVbo) glDeleteBuffers(1,&game.worldVbo);
         if(game.atlas) glDeleteTextures(1,&game.atlas);
         if(game.program) glDeleteProgram(game.program);
         eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -808,19 +822,15 @@ void shutdownDisplay(GameState& game) {
         eglTerminate(game.display);
     }
     game.display=EGL_NO_DISPLAY;game.surface=EGL_NO_SURFACE;game.context=EGL_NO_CONTEXT;
-    game.program=0;game.vbo=0;game.atlas=0;
+    game.program=0;game.vbo=0;game.atlas=0;game.worldVbo=0;
 }
 
 void updateGame(GameState& game) {
     const auto now=std::chrono::steady_clock::now();
     float dt=std::chrono::duration<float>(now-game.previousFrame).count();
-    game.previousFrame=now;dt=std::clamp(dt,0.0f,0.045f);
-    game.timeSeconds+=dt;
-    if(game.throttle&&!game.brake) game.speed=std::min(180.0f,game.speed+52.0f*dt);
-    else if(game.brake) game.speed=std::max(0.0f,game.speed-125.0f*dt);
-    else game.speed=std::max(0.0f,game.speed-11.0f*dt);
-    game.carOffset=std::clamp(game.carOffset+game.steering*dt*(0.58f+game.speed*0.0026f),-0.83f,0.83f);
-    game.worldDistance=std::fmod(game.worldDistance+game.speed*dt*0.17f,112.0f);
+    game.previousFrame=now;
+    dt=std::clamp(dt,0.0f,0.045f);
+    sw::updateDriving(game,dt);
 }
 
 void render(GameState& game) {
@@ -830,22 +840,30 @@ void render(GameState& game) {
     glViewport(0,0,game.width,game.height);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
-    glClearColor(0.60f,0.72f,0.79f,1.0f);
+
+    const float daylight=0.48f+0.52f*std::max(0.0f,std::sin((game.timeOfDay-6.0f)*PI/12.0f));
+    const float night=1.0f-daylight;
+    const float skyR=0.18f+0.42f*daylight+0.025f*night;
+    const float skyG=0.26f+0.47f*daylight+0.035f*night;
+    const float skyB=0.38f+0.40f*daylight+0.07f*night;
+    glClearColor(skyR,skyG,skyB,1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
 
-    const float carX=game.carOffset*3.0f;
-    const Vec3 eye={carX*0.30f,4.05f,9.2f};
-    const Vec3 target={carX*0.18f,1.15f,-16.0f};
-    const Mat4 projection=perspective(62.0f,
+    const Vec3 forward=sw::cameraForward(game);
+    const float ground=sw::height(game.worldX,game.worldZ);
+    game.currentElevation=ground;
+    const Vec3 eye={game.worldX-forward.x*13.0f,ground+6.2f,game.worldZ-forward.z*13.0f};
+    const Vec3 target={game.worldX+forward.x*28.0f,ground+1.2f,game.worldZ+forward.z*28.0f};
+    const Mat4 projection=perspective(68.0f,
         static_cast<float>(game.width)/static_cast<float>(std::max(1,game.height)),
-        0.1f,180.0f);
+        0.1f,2600.0f);
     const Mat4 view=lookAt(eye,target,{0,1,0});
 
-    std::vector<Vertex> world;
-    world.reserve(50000);
-    buildEnvironment(world,game);
-    buildPlayer(world,game);
-    drawVertices(game,world,projection,view,true);
+    sw::drawWorld(game,projection,view);
+    std::vector<Vertex> player;
+    player.reserve(5000);
+    sw::buildPlayer(player,game);
+    drawVertices(game,player,projection,view,true);
     drawOverlay(game);
     if(game.postReady) {
         runBloom(game);
