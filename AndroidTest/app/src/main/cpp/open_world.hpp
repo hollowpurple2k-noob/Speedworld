@@ -363,12 +363,10 @@ inline void airportChunk(std::vector<Vertex>& out,int ci,int cj) {
     quadUV(out,{AIRPORT_X+330,h+0.18f,AIRPORT_Z+65},{AIRPORT_X+510,h+0.18f,AIRPORT_Z+65},
            {AIRPORT_X+510,h+0.18f,AIRPORT_Z+210},{AIRPORT_X+330,h+0.18f,AIRPORT_Z+210},
            {0,1,0},7,0,0,8,8,0.48f,0.49f,0.50f);
-    if(AIRPORT_X+400>=x0&&AIRPORT_X+400<x0+CHUNK&&AIRPORT_Z+140>=z0&&AIRPORT_Z+140<z0+CHUNK) {
-        box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},7,0,0.50f,0.54f,0.58f);
-        box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},6,0,0.22f,0.25f,0.29f);
-        box(out,{AIRPORT_X+260,h+14,AIRPORT_Z+90},{18,28,18},7,0,0.48f,0.52f,0.56f);
-        box(out,{AIRPORT_X+260,h+29,AIRPORT_Z+90},{24,2,24},6,0.2f,0.18f,0.66f,0.78f);
-    }
+    box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},7,0,0.50f,0.54f,0.58f);
+    box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},6,0,0.22f,0.25f,0.29f);
+    box(out,{AIRPORT_X+260,h+14,AIRPORT_Z+90},{18,28,18},7,0,0.48f,0.52f,0.56f);
+    box(out,{AIRPORT_X+260,h+29,AIRPORT_Z+90},{24,2,24},6,0.2f,0.18f,0.66f,0.78f);
 }
 
 inline void landmarkChunk(std::vector<Vertex>& out,int ci,int cj) {
