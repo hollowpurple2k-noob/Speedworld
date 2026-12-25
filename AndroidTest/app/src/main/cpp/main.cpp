@@ -554,6 +554,7 @@ GLuint createProgram() {
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission; vClipPosition=uProjection*viewPos;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
+        "#extension GL_OES_standard_derivatives : enable\n"
         "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform sampler2D uSceneColor; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
@@ -567,8 +568,9 @@ GLuint createProgram() {
         " vec4 baseTex=texture2D(uAtlas,uv); vec4 rockTex=texture2D(uAtlas,rockUV); vec3 texColour=mix(baseTex.rgb,rockTex.rgb,terrainMask)*vColor.rgb;\n"
         " vec3 orm=mix(texture2D(uOrmAtlas,uv).rgb,texture2D(uOrmAtlas,rockUV).rgb,terrainMask);\n"
         " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\n"
-        " vec3 N0=normalize(vNormal); vec3 up=abs(N0.y)<0.94?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\n"
-        " vec3 T=normalize(cross(up,N0)); vec3 B=normalize(cross(N0,T));\n"
+        " vec3 N0=normalize(vNormal); vec3 dp1=dFdx(vWorldPosition); vec3 dp2=dFdy(vWorldPosition);\n"
+        " vec2 duv1=dFdx(vUV); vec2 duv2=dFdy(vUV); vec3 T=normalize(dp1*duv2.y-dp2*duv1.y);\n"
+        " vec3 B=normalize(-dp1*duv2.x+dp2*duv1.x);\n"
         " vec3 baseN=texture2D(uNormalAtlas,uv).xyz*2.0-1.0; vec3 rockN=texture2D(uNormalAtlas,rockUV).xyz*2.0-1.0;\n"
         " vec3 mapN=mix(baseN,rockN,terrainMask); vec3 N=normalize(mat3(T,B,N0)*mapN);\n"        " vec3 L=normalize(uSunDirection); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
         " float NoL=max(dot(N,L),0.0); float NoV=max(dot(N,V),0.001); float NoH=max(dot(N,H),0.0); float VoH=max(dot(V,H),0.0);\n"
