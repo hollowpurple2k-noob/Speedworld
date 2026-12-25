@@ -1,26 +1,25 @@
-// Native loader for the original SPEEDWORLD v12 car geometry.
+// Native loader for the original SPEEDWORLD v12 vehicle geometry.
 #include <android/asset_manager.h>
 #include <cstring>
 
 namespace sw {
-inline bool loadOriginalVehicle(GameState& game,AAssetManager* manager) {
-    if(!manager) return false;
-    AAsset* asset=AAssetManager_open(manager,"models/vehicle_beatall.swm",AASSET_MODE_BUFFER);
+inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,NativeVehicleMesh& target) {
+    AAsset* asset=AAssetManager_open(manager,assetName,AASSET_MODE_BUFFER);
     if(!asset) {
-        LOGE("Original v12 vehicle model asset was not packaged");
+        LOGE("Vehicle mesh asset missing: %s",assetName);
         return false;
     }
     const off_t length=AAsset_getLength(asset);
     if(length<12||length>16*1024*1024) {
         AAsset_close(asset);
-        LOGE("Original vehicle mesh asset has an invalid length");
+        LOGE("Vehicle mesh asset has invalid length: %s",assetName);
         return false;
     }
     std::vector<uint8_t> bytes(static_cast<size_t>(length));
     const int read=AAsset_read(asset,bytes.data(),bytes.size());
     AAsset_close(asset);
     if(read!=static_cast<int>(bytes.size())) {
-        LOGE("Could not read the complete original vehicle mesh asset");
+        LOGE("Could not read complete vehicle mesh asset: %s",assetName);
         return false;
     }
 
@@ -36,14 +35,14 @@ inline bool loadOriginalVehicle(GameState& game,AAssetManager* manager) {
     if(!take(magic,sizeof(magic))||std::memcmp(magic,"SWM1",4)!=0||
        !take(&bodyCount,sizeof(bodyCount))||!take(&wheelCount,sizeof(wheelCount))||
        bodyCount==0||bodyCount>100000||wheelCount!=4) {
-        LOGE("Original vehicle mesh header is invalid");
+        LOGE("Vehicle mesh header is invalid: %s",assetName);
         return false;
     }
-    static_assert(sizeof(Vertex)==14*sizeof(float),"Vertex layout must match the native mesh file");
-    game.originalBodyVertices.resize(bodyCount);
-    if(!take(game.originalBodyVertices.data(),bodyCount*sizeof(Vertex))) {
-        game.originalBodyVertices.clear();
-        LOGE("Original vehicle body mesh is truncated");
+    static_assert(sizeof(Vertex)==14*sizeof(float),"Vertex layout must match native mesh file");
+    target.body.resize(bodyCount);
+    if(!take(target.body.data(),bodyCount*sizeof(Vertex))) {
+        target.body.clear();
+        LOGE("Vehicle body mesh is truncated: %s",assetName);
         return false;
     }
     for(uint32_t i=0;i<wheelCount;++i) {
@@ -51,19 +50,38 @@ inline bool loadOriginalVehicle(GameState& game,AAssetManager* manager) {
         uint32_t vertexCount=0;
         if(!take(centre,sizeof(centre))||!take(&vertexCount,sizeof(vertexCount))||
            vertexCount==0||vertexCount>20000) {
-            LOGE("Original vehicle wheel mesh header is invalid");
+            LOGE("Vehicle wheel mesh header is invalid: %s",assetName);
             return false;
         }
-        game.originalWheelCenters[i]={centre[0],centre[1],centre[2]};
-        game.originalWheelRadii[i]=centre[3];
-        game.originalWheelVertices[i].resize(vertexCount);
-        if(!take(game.originalWheelVertices[i].data(),vertexCount*sizeof(Vertex))) {
-            LOGE("Original vehicle wheel mesh is truncated");
+        target.wheelCentres[i]={centre[0],centre[1],centre[2]};
+        target.wheelRadii[i]=centre[3];
+        target.wheels[i].resize(vertexCount);
+        if(!take(target.wheels[i].data(),vertexCount*sizeof(Vertex))) {
+            LOGE("Vehicle wheel mesh is truncated: %s",assetName);
             return false;
         }
     }
-    game.originalVehicleLoaded=true;
-    LOGI("Loaded original v12 GT mesh: %u body vertices and 4 wheel meshes",bodyCount);
+    target.loaded=true;
+    LOGI("Loaded original v12 mesh %s: %u body vertices, four wheels",assetName,bodyCount);
     return true;
+}
+
+inline bool loadOriginalVehicles(GameState& game,AAssetManager* manager) {
+    if(!manager) return false;
+    const char* names[4]={"beatall","landy","toyo","tristar"};
+    bool allLoaded=true;
+    for(int i=0;i<4;++i) {
+        char path[64]{};
+        std::snprintf(path,sizeof(path),"models/vehicle_%s.swm",names[i]);
+        if(!readVehicleAsset(manager,path,game.originalVehicles[static_cast<size_t>(i)]))
+            allLoaded=false;
+    }
+    game.selectedVehicle=0;
+    if(!game.originalVehicles[0].loaded) {
+        LOGE("Original SPEEDWORLD GT model unavailable; procedural fallback remains active");
+        return false;
+    }
+    LOGI("Original v12 vehicle roster: %s",allLoaded?"4/4 models loaded":"partial mesh roster loaded");
+    return allLoaded;
 }
 } // namespace sw
