@@ -654,7 +654,7 @@ inline void appendAutomotiveDetails(std::vector<Vertex>& out,const GameState& ga
 inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
     const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
     const float ground=height(game.worldX,game.worldZ);
-    const int selected=std::clamp(game.selectedVehicle,0,3);
+    const int selected=std::clamp(game.selectedVehicle,0,4);
     const NativeVehicleMesh& vehicle=game.originalVehicles[static_cast<size_t>(selected)];
     if(vehicle.loaded) {
         auto appendBody=[&](const Vertex& source) {
@@ -690,7 +690,7 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
                 out.push_back(v);
             }
         }
-        appendAutomotiveDetails(out,game,ground,cs,sn);
+        if(selected<4) appendAutomotiveDetails(out,game,ground,cs,sn);
     } else {
         const size_t first=out.size();
         addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
