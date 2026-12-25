@@ -558,7 +558,7 @@ GLuint createProgram() {
         "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform sampler2D uSceneColor; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
-        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0)); if(vMaterial>3.5&&vMaterial<5.5) localUV=clamp(vUV,vec2(0.002),vec2(0.998));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
         " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,4.0);\n"
         " float isGrass=1.0-step(0.01,abs(vMaterial-1.0)); float isDirt=1.0-step(0.01,abs(vMaterial-10.0));\n"
