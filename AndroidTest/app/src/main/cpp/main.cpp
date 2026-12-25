@@ -90,6 +90,11 @@ struct Vertex {
     float emission;
 };
 
+struct WorldCollider {
+    float x=0.0f, z=0.0f;
+    float halfX=1.0f, halfZ=1.0f;
+};
+
 struct GameState {
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLSurface surface = EGL_NO_SURFACE;
@@ -134,6 +139,7 @@ struct GameState {
     // Open-world simulation state. Speed is metres/second; position is world-space metres.
     GLuint worldVbo = 0;
     std::vector<Vertex> worldVertices;
+    std::vector<WorldCollider> worldColliders;
     int worldChunkX = 999999, worldChunkZ = 999999;
     int worldUploadedChunkX = 999998, worldUploadedChunkZ = 999998;
     size_t worldUploadedCount = 0;
