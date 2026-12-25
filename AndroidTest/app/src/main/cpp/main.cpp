@@ -140,6 +140,8 @@ struct GameState {
     GLint locNormalTexture = -1;
     GLint locOrmTexture = -1;
     GLint locHeightTexture = -1;
+    GLint locSunDirection = -1;
+    GLint locSunColour = -1;
     int width = 1;
     int height = 1;
     bool animating = false;
@@ -546,7 +548,7 @@ GLuint createProgram() {
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
-        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform float uTime;\n"
+        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
         "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
@@ -561,7 +563,7 @@ GLuint createProgram() {
         " vec3 N0=normalize(vNormal); vec3 up=abs(N0.y)<0.94?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\n"
         " vec3 T=normalize(cross(up,N0)); vec3 B=normalize(cross(N0,T));\n"
         " vec3 baseN=texture2D(uNormalAtlas,uv).xyz*2.0-1.0; vec3 rockN=texture2D(uNormalAtlas,rockUV).xyz*2.0-1.0;\n"
-        " vec3 mapN=mix(baseN,rockN,terrainMask); vec3 N=normalize(mat3(T,B,N0)*mapN);\n"        " vec3 L=normalize(vec3(-0.35,0.78,0.52)); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
+        " vec3 mapN=mix(baseN,rockN,terrainMask); vec3 N=normalize(mat3(T,B,N0)*mapN);\n"        " vec3 L=normalize(uSunDirection); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
         " float NoL=max(dot(N,L),0.0); float NoV=max(dot(N,V),0.001); float NoH=max(dot(N,H),0.0); float VoH=max(dot(V,H),0.0);\n"
         " float a=roughness*roughness; float a2=a*a; float d=NoH*NoH*(a2-1.0)+1.0;\n"
         " float D=a2/max(0.001,3.14159265*d*d); float k=(roughness+1.0); k=k*k*0.125;\n"
@@ -569,12 +571,12 @@ GLuint createProgram() {
         " vec3 F0=mix(vec3(0.04),texColour,metallic); vec3 F=F0+(1.0-F0)*pow(1.0-VoH,5.0);\n"
         " vec3 specular=(D*Gv*Gl*F)/max(0.001,4.0*NoV*max(NoL,0.001));\n"
         " vec3 diffuse=(1.0-F)*(1.0-metallic)*texColour/3.14159265;\n"
-        " vec3 sunColour=vec3(1.0,0.96,0.88); vec3 ambient=texColour*(0.17+0.13*max(N.y,0.0))*ao;\n"
+        " vec3 sunColour=uSunColour; vec3 ambient=texColour*(0.17+0.13*max(N.y,0.0))*ao;\n"
         " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=texColour*vEmission;\n"
         " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\n"
         " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25; float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\n"
         " float density=0.0035+0.0115*exp(-sampleHeight*0.16); float n=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i)); opticalDepth+=density*stepLength*n; }\n"
-        " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),7.0);\n"
+        " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(uSunDirection)),0.0),7.0);\n"
         " float shaftNoise=0.5+0.5*sin(vWorldPosition.x*0.035+vWorldPosition.z*0.021+sin(vWorldPosition.z*0.009+uTime*0.12));\n"
         " vec3 fogColour=vec3(0.61,0.72,0.77)+vec3(0.13,0.095,0.055)*sunPhase*(0.65+0.35*shaftNoise); lit=mix(lit,fogColour,clamp(fog,0.0,0.90));\n"
         " gl_FragColor=vec4(lit,1.0); }\n";
@@ -807,6 +809,14 @@ void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
     glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
     glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
     glUniform1f(game.locTime,game.timeSeconds);
+    const float sunAngle=(game.timeOfDay-6.0f)*PI/12.0f;
+    const Vec3 sunWorld=normalise({std::cos(sunAngle),std::max(0.08f,std::sin(sunAngle)),0.32f});
+    const Vec3 sunView=normalise({view.m[0]*sunWorld.x+view.m[4]*sunWorld.y+view.m[8]*sunWorld.z,
+                                  view.m[1]*sunWorld.x+view.m[5]*sunWorld.y+view.m[9]*sunWorld.z,
+                                  view.m[2]*sunWorld.x+view.m[6]*sunWorld.y+view.m[10]*sunWorld.z});
+    const float daylight=0.48f+0.52f*std::max(0.0f,std::sin(sunAngle));
+    glUniform3f(game.locSunDirection,sunView.x,sunView.y,sunView.z);
+    glUniform3f(game.locSunColour,1.0f,0.76f+0.21f*daylight,0.56f+0.37f*daylight);
     glUniform1i(game.locTexture,0);
     glUniform1i(game.locNormalTexture,1);
     glUniform1i(game.locOrmTexture,2);
@@ -892,6 +902,8 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window,AAssetManager* asse
     game.locNormalTexture=glGetUniformLocation(game.program,"uNormalAtlas");
     game.locOrmTexture=glGetUniformLocation(game.program,"uOrmAtlas");
     game.locHeightTexture=glGetUniformLocation(game.program,"uHeightAtlas");
+    game.locSunDirection=glGetUniformLocation(game.program,"uSunDirection");
+    game.locSunColour=glGetUniformLocation(game.program,"uSunColour");
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
     loadPbrMaterialAtlases(game,assets);
