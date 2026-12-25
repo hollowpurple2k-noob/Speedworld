@@ -555,6 +555,62 @@ inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
     glEnable(GL_DEPTH_TEST);
     glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(game.worldVertices.size()));
     for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
+
+    // Copy opaque colour before the transparent lake pass. The water shader
+    // distorts this image with animated surface normals for screen-space refraction.
+    if(!game.worldWaterVertices.empty()&&game.waterSceneTexture) {
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D,game.waterSceneTexture);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,game.width,game.height);
+        glUseProgram(game.program);
+        glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
+        glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+        glUniform1f(game.locTime,game.timeSeconds);
+        const float sunAngle=(game.timeOfDay-6.0f)*PI/12.0f;
+        const Vec3 sunWorld=normalise({std::cos(sunAngle),std::max(0.08f,std::sin(sunAngle)),0.32f});
+        const Vec3 sunView=normalise({view.m[0]*sunWorld.x+view.m[4]*sunWorld.y+view.m[8]*sunWorld.z,
+                                      view.m[1]*sunWorld.x+view.m[5]*sunWorld.y+view.m[9]*sunWorld.z,
+                                      view.m[2]*sunWorld.x+view.m[6]*sunWorld.y+view.m[10]*sunWorld.z});
+        const float daylight=0.48f+0.52f*std::max(0.0f,std::sin(sunAngle));
+        glUniform3f(game.locSunDirection,sunView.x,sunView.y,sunView.z);
+        glUniform3f(game.locSunColour,1.0f,0.76f+0.21f*daylight,0.56f+0.37f*daylight);
+        glUniform1i(game.locTexture,0);
+        glUniform1i(game.locNormalTexture,1);
+        glUniform1i(game.locOrmTexture,2);
+        glUniform1i(game.locHeightTexture,3);
+        glUniform1i(game.locSceneTexture,4);
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,game.atlas);
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,game.normalAtlas?game.normalAtlas:game.atlas);
+        glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,game.ormAtlas?game.ormAtlas:game.atlas);
+        glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,game.heightAtlas?game.heightAtlas:game.atlas);
+        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,game.waterSceneTexture);
+        if(!game.worldWaterVbo) glGenBuffers(1,&game.worldWaterVbo);
+        glBindBuffer(GL_ARRAY_BUFFER,game.worldWaterVbo);
+        if(game.worldWaterUploadedChunkX!=game.worldChunkX||
+           game.worldWaterUploadedChunkZ!=game.worldChunkZ||
+           game.worldWaterUploadedCount!=game.worldWaterVertices.size()) {
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(game.worldWaterVertices.size()*sizeof(Vertex)),
+                         game.worldWaterVertices.data(),GL_STATIC_DRAW);
+            game.worldWaterUploadedChunkX=game.worldChunkX;
+            game.worldWaterUploadedChunkZ=game.worldChunkZ;
+            game.worldWaterUploadedCount=game.worldWaterVertices.size();
+        }
+        glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(2);
+        glEnableVertexAttribArray(3);glEnableVertexAttribArray(4);glEnableVertexAttribArray(5);
+        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,px)));
+        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,nx)));
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,u)));
+        glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,material)));
+        glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,cr)));
+        glVertexAttribPointer(5,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,emission)));
+        glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);
+        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(game.worldWaterVertices.size()));
+        glDisable(GL_BLEND);
+        for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
+        glActiveTexture(GL_TEXTURE0);
+    }
 }
 inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
     const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
