@@ -15,7 +15,7 @@ The current native build includes:
 - **Metro City layout** — a generated six-by-six urban grid with 209 building sites and 56 accessible open-front structures.
 - **World locations** — roadside vegetation and rocks, garages/repair outposts, landmark towers, and an airport runway/taxiway/apron/hangar/tower area.
 - **Driving and collision foundation** — throttle, brake, steering, surface-dependent grip, rolling/drag response, wheel rotation and basic collisions against the generated buildings, outposts, trees and rocks.
-- **Vehicle roster** — the build pipeline extracts the original embedded GT, Landy, Toyo and Tristar body/wheel geometry from `index.html`, plus a CC0 realistic modern sedan with a 19,326-triangle mesh and embedded base-colour, normal and metallic-roughness textures. The external sedan's four wheel islands are separated for tyre rotation and front steering. A five-car touch selector exposes all models.
+- **Premium ground-vehicle roster** — six high-detail models are now integrated: flagship luxury saloon, V12 grand tourer, mid-engine supercar, electric luxury fastback, seven-seat SUV and crew-cab pickup. The full-detail source meshes contain approximately 174k–234k triangles each, with separate body panels, doors, bonnet/boot/tailgate, four wheel assemblies and steering-wheel parts. Their four wheel meshes are GPU-resident and animated independently; the six-car touch selector swaps the loaded model and its texture set. The previous procedural car remains as a fallback.
 - **Mobile rendering** — native GLES2 geometry, generated texture atlas, directional lighting, distance/height fog approximation and a half-resolution bloom pass.
 - **Time-of-day foundation** — a continuous game clock that changes the sky illumination.
 
@@ -28,13 +28,15 @@ The current native build includes:
 
 ### External vehicle asset provenance
 
-The additional realistic modern sedan is the free **Realistic Modern Car** GLB from Mint, released under CC0 1.0 Universal. The source model is documented as 19,326 triangles with three embedded textures and separate wheel islands. The Android workflow downloads the public CC0 file, extracts the mesh and PBR maps, and converts the result into the native SWM1 asset format.
+The six premium ground vehicles are original Vinish.dev GLB assets distributed under **Creative Commons Attribution 4.0 International (CC BY 4.0)**. The source catalogue documents real-scale models with separate moving parts, interiors, engine bays, three detail levels and simplified collision geometry. SPEEDWORLD converts their high-detail scene into native SWM1 meshes and generates one PBR atlas set per vehicle. Attribution is included in `Credits/VEHICLE_ASSETS.md`.
 
-Source: https://mint.gg/free-3d-models/realistic-modern-car
+Source: https://vinish.dev/free-3d-models/premium-vehicles
+
+The earlier CC0 Realistic Modern Car model by Mint remains in the asset pipeline as an additional fallback/reference asset. Source: https://mint.gg/free-3d-models/realistic-modern-car
 
 ## Native PBR and water rendering
 
-The Android renderer now builds a 13-material PBR atlas from the generated surface sheet and the original v12 vehicle paint palette. The build pipeline emits:
+The Android renderer builds a 13-material world PBR atlas and separate 8×16 per-vehicle material atlases (up to 73 material slots, 128×128 pixels per material). Each vehicle receives its own albedo, tangent-space normal and packed AO/roughness/metallic maps. The build pipeline emits:
 
 - Albedo/base-colour atlas.
 - Tangent-space normal atlas derived from multi-scale height detail.
@@ -44,7 +46,7 @@ The Android renderer now builds a 13-material PBR atlas from the generated surfa
 
 The GLES2 fragment shader uses a mobile-friendly Cook-Torrance / GGX lighting approximation, Fresnel response, automotive clearcoat, glass reflections, dynamic time-of-day sunlight, height fog with directional scattering, and the existing emissive bloom pipeline. Terrain vertices carry an alpha mask that blends grass/soil into exposed rock using slope, elevation and noise. The native scene also includes a lake basin with animated surface normals, Fresnel reflection and screen-space colour refraction.
 
-Vehicle bodies and wheels still come from the original v12 mesh assets. The native build adds lamps, grille, splitters, diffuser, mirrors, trim and brake hardware, with automotive paint clearcoat and glass response. The original car texture is a colour palette, not a photographic paint texture; paint appearance is therefore driven mainly by PBR parameters and per-vehicle colours.
+The six premium vehicles retain their detailed source geometry and per-material surface maps. They are uploaded into static GPU buffers; each car body and its four wheels are rendered separately so wheel rotation and front-wheel steering do not require rebuilding hundreds of thousands of vertices each frame. The vehicle shader uses GGX-style microfacet response, roughness/metallic maps, clearcoat response and screen-space scene reflections for environment pickup. This is a mobile approximation, not ray-traced reflection or path-traced lighting. The source LOD1/LOD2 and collision scenes are retained in the upstream assets; the current player renderer uses the high-detail scene, while gameplay collision remains intentionally simplified.
 
 These are mobile-oriented approximations, not a desktop deferred renderer: there is no full shadow-map cascade, ray-traced reflection, path tracing, full volumetric cloud/sun shafts, or physically based multi-bounce GI. Normal and height maps are derived from the available source textures; they are not artist-authored scans for every individual asset. The vehicle meshes are the original v12 models with additional native details, not newly licensed photogrammetry-grade models.
 
