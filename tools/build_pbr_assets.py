@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HTML = ROOT / "index.html"
 OUT = ROOT / "AndroidTest/app/src/main/assets/materials"
 TILE = 128
-COLS, ROWS = 4, 2
+COLS, ROWS = 4, 3
 
 def load_assets():
     text = HTML.read_text(encoding="utf-8")
@@ -127,10 +127,12 @@ def main():
         generated[0], generated[2], generated[7], foliage,
         car, glass, generated[4], rock
     ]
+    bases.extend([generated[5], generated[6], generated[1], generated[3]])
     specs = [
         (0.92,0.00,2.0), (0.96,0.00,3.2), (0.78,0.00,2.3),
         (0.94,0.00,2.6), (0.22,0.72,0.0), (0.10,0.04,0.0),
-        (0.82,0.02,1.7), (0.88,0.00,2.4)
+        (0.82,0.02,1.7), (0.88,0.00,2.4), (0.86,0.00,2.6),
+        (0.72,0.00,1.8), (0.96,0.00,3.0), (0.88,0.00,2.1)
     ]
     normals, orms, heights = [], [], []
     for i,(rough,metal,strength) in enumerate(specs):
@@ -148,7 +150,7 @@ def main():
     write_raw(atlas(normals), "normal.png")
     write_raw(atlas(orms), "orm.png")
     write_raw(atlas(heights), "height.png")
-    print("Generated native PBR atlas set from generated surface materials + original v12 car palette (512x256).")
+    print("Generated native PBR atlas set: 12 materials, 512x384 RGBA.")
 
 if __name__ == "__main__":
     main()
