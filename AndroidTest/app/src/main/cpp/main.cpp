@@ -363,8 +363,6 @@ int32_t handleInput(android_app* app, AInputEvent* event) {
 } // namespace
 
 void android_main(android_app* app) {
-    app_dummy();
-
     GameState game;
     app->userData = &game;
     app->onAppCmd = handleCommand;
@@ -377,7 +375,7 @@ void android_main(android_app* app) {
         android_poll_source* source = nullptr;
         const int timeout = game.animating ? 0 : -1;
 
-        while (ALooper_pollAll(timeout, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0) {
+        while (ALooper_pollOnce(timeout, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
             if (app->destroyRequested) break;
             if (timeout == 0) break;
