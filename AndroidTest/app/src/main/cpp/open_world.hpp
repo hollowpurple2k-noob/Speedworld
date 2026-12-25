@@ -431,7 +431,7 @@ inline void rebuildWorld(GameState& game) {
         for(int i=-RADIUS;i<=RADIUS;++i)
             buildChunk(mesh,cx+i,cz+j);
     game.worldVertices.swap(mesh);
-    game.worldChunkX=cx; game.worldChunkZ=cz; game.worldDirty=true;
+    game.worldChunkX=cx; game.worldChunkZ=cz; game.worldDirty=false;
     LOGI("Open world streamed: centre chunk %d,%d | %zu vertices | 7x7 chunks",
          cx,cz,game.worldVertices.size());
 }
@@ -443,9 +443,10 @@ inline void ensureWorld(GameState& game) {
 inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
     ensureWorld(game);
     if(game.worldVertices.empty()) return;
-    if(!game.worldVbo) glGenBuffers(1,&game.worldVbo);
+    const bool createdVbo=(game.worldVbo==0);
+    if(createdVbo) glGenBuffers(1,&game.worldVbo);
     glBindBuffer(GL_ARRAY_BUFFER,game.worldVbo);
-    if(game.worldUploadedChunkX!=game.worldChunkX||game.worldUploadedChunkZ!=game.worldChunkZ||
+    if(createdVbo||game.worldUploadedChunkX!=game.worldChunkX||game.worldUploadedChunkZ!=game.worldChunkZ||
        game.worldUploadedCount!=game.worldVertices.size()) {
         glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(game.worldVertices.size()*sizeof(Vertex)),
                      game.worldVertices.data(),GL_STATIC_DRAW);
