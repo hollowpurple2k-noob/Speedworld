@@ -656,7 +656,11 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
     const float ground=height(game.worldX,game.worldZ);
     const int selected=std::clamp(game.selectedVehicle,0,4);
     const NativeVehicleMesh& vehicle=game.originalVehicles[static_cast<size_t>(selected)];
-    const float vehicleYOffset=(selected==4&&vehicle.loaded)?vehicle.wheelRadii[0]:0.0f;
+    float vehicleYOffset=0.0f;
+    if(selected==4&&vehicle.loaded) {
+        for(size_t wheel=0;wheel<4;++wheel)
+            vehicleYOffset=std::max(vehicleYOffset,vehicle.wheelRadii[wheel]-vehicle.wheelCentres[wheel].y);
+    }
     if(vehicle.loaded) {
         auto appendBody=[&](const Vertex& source) {
             Vertex v=source;
