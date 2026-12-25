@@ -631,6 +631,9 @@ void drawPremiumBuffer(GameState& game,GLuint buffer,size_t count,const Mat4& mo
     glUseProgram(game.program);
     glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
     glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+    const Mat4 identity=identityMatrix();
+    if(game.locModel>=0) glUniformMatrix4fv(game.locModel,1,GL_FALSE,identity.m);
+    if(game.locVehicleMode>=0) glUniform1f(game.locVehicleMode,0.0f);
     glUniformMatrix4fv(game.locModel,1,GL_FALSE,model.m);
     glUniform1f(game.locVehicleMode,1.0f);
     glUniform1f(game.locTime,game.timeSeconds);
@@ -717,10 +720,10 @@ GLuint createProgram() {
         "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0)); if(uVehicleMode>0.5) localUV=fract(vUV); else if((vMaterial>3.5&&vMaterial<5.5)||vMaterial>11.5) localUV=clamp(vUV,vec2(0.002),vec2(0.998));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
         " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,4.0); if(uVehicleMode>0.5){ cell=vec2(mod(vMaterial,8.0),floor(vMaterial/8.0)); uv=(cell+localUV)/vec2(8.0,16.0); }\n"
-        " float isGrass=1.0-step(0.01,abs(vMaterial-1.0)); float isDirt=1.0-step(0.01,abs(vMaterial-10.0));\n"
+        " float isGrass=(1.0-step(0.01,abs(vMaterial-1.0)))*(1.0-uVehicleMode); float isDirt=(1.0-step(0.01,abs(vMaterial-10.0)))*(1.0-uVehicleMode);\n"
         " float isTerrain=max(isGrass,isDirt*(1.0-step(0.999,vColor.a))); float terrainMask=clamp(vColor.a,0.0,1.0)*isTerrain;\n"
         " vec2 rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,4.0); float h0=texture2D(uHeightAtlas,uv).r;\n"
-        " if(vMaterial<4.0 || (vMaterial>5.5&&vMaterial<11.5)){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,4.0); rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,4.0); }\n"
+        " if(uVehicleMode<0.5 && (vMaterial<4.0 || (vMaterial>5.5&&vMaterial<11.5))){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,4.0); rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,4.0); }\n"
         " vec4 baseTex=texture2D(uAtlas,uv); vec4 rockTex=texture2D(uAtlas,rockUV); vec3 texColour=mix(baseTex.rgb,rockTex.rgb,terrainMask)*vColor.rgb;\n"
         " vec3 orm=mix(texture2D(uOrmAtlas,uv).rgb,texture2D(uOrmAtlas,rockUV).rgb,terrainMask);\n"
         " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\n"
@@ -738,11 +741,11 @@ GLuint createProgram() {
         " vec3 diffuse=(1.0-F)*(1.0-metallic)*texColour/3.14159265;\n"
         " vec3 sunColour=uSunColour; vec3 ambient=texColour*(0.17+0.13*max(N.y,0.0))*ao;\n"
         " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=texColour*vEmission;\n"
-        " float isPaint=max(1.0-step(0.01,abs(vMaterial-4.0)),1.0-step(0.01,abs(vMaterial-12.0))); isPaint=max(isPaint,uVehicleMode); float coatF=pow(1.0-VoH,5.0);\n"
+        " float isPaint=max(1.0-step(0.01,abs(vMaterial-4.0)),1.0-step(0.01,abs(vMaterial-12.0))); isPaint=max(isPaint,uVehicleMode*(1.0-step(0.72,roughness))); float coatF=pow(1.0-VoH,5.0);\n"
         " float coatSpec=pow(max(NoH,0.0),mix(180.0,320.0,1.0-roughness))*0.42*NoL; lit+=vec3(coatSpec*(0.20+0.80*coatF))*isPaint;\n"
         " if(uVehicleMode>0.5){ vec2 suv=clamp((vClipPosition.xy/max(0.001,vClipPosition.w))*0.5+0.5,vec2(0.002),vec2(0.998)); vec3 R=reflect(-V,N); vec2 ruv=clamp(suv+R.xy*(0.025+0.095*(1.0-roughness)),vec2(0.002),vec2(0.998)); vec3 sceneReflection=texture2D(uSceneColor,ruv).rgb; float fres=pow(1.0-NoV,5.0); float reflectWeight=clamp((metallic*0.38+(1.0-roughness)*0.14+fres*0.16),0.0,0.58); lit=mix(lit,sceneReflection,reflectWeight); }\n"
         " float vehicleGlass=uVehicleMode*(1.0-step(0.995,vColor.a)); vec3 vehicleGlassTint=mix(vec3(0.012,0.025,0.038),vec3(0.09,0.17,0.22),pow(1.0-NoV,5.0)); lit=mix(lit,vehicleGlassTint,vehicleGlass*0.72);\n"
-        " float isGlass=1.0-step(0.01,abs(vMaterial-5.0)); float glassF=pow(1.0-NoV,5.0);\n"
+        " float isGlass=(1.0-step(0.01,abs(vMaterial-5.0)))*(1.0-uVehicleMode); float glassF=pow(1.0-NoV,5.0);\n"
         " vec3 glassColour=mix(vec3(0.018,0.035,0.052),vec3(0.10,0.19,0.25),glassF)+specular*1.35;\n"
         " lit=mix(lit,glassColour,isGlass*0.74);\n"
         " float isWater=step(1.5,vEmission); if(isWater>0.5){\n"
@@ -1033,8 +1036,8 @@ void drawOverlay(GameState& game) {
     const float bar=-0.92f+0.62f*std::clamp(game.speed*3.6f/290.0f,0.0f,1.0f);
     addOverlayRect(ui,-0.95f,0.84f,0.70f,0.94f,0.025f,0.04f,0.055f,0.72f);
     // Four small selector tabs correspond to the original v12 car models.
-    for(int i=0;i<5;++i) {
-        const float x0=-0.20f+i*0.082f;
+    for(int i=0;i<6;++i) {
+        const float x0=-0.245f+i*0.082f;
         const bool active=i==game.selectedVehicle;
         addOverlayRect(ui,x0,0.945f,x0+0.068f,0.978f,
                        active?0.10f:0.15f,active?0.82f:0.20f,active?0.96f:0.26f,
@@ -1088,10 +1091,13 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window,AAssetManager* asse
     game.locSunDirection=glGetUniformLocation(game.program,"uSunDirection");
     game.locSunColour=glGetUniformLocation(game.program,"uSunColour");
     game.locSceneTexture=glGetUniformLocation(game.program,"uSceneColor");
+    game.assetManager=assets;
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
     loadPbrMaterialAtlases(game,assets);
     game.waterSceneTexture=createRenderTexture(game.width,game.height);
+    if(!activatePremiumVehicle(game,game.selectedVehicle))
+        LOGE("Premium vehicle could not be activated; procedural fallback remains available");
     if(!createPostTargets(game)) {
         LOGE("Bloom pipeline unavailable; continuing with the forward renderer");
     }
@@ -1111,6 +1117,7 @@ void shutdownDisplay(GameState& game) {
         if(game.context!=EGL_NO_CONTEXT)
             eglMakeCurrent(game.display,game.surface,game.surface,game.context);
         releasePostTargets(game);
+        releasePremiumVehicleGpu(game);
         if(game.vbo) glDeleteBuffers(1,&game.vbo);
         if(game.worldVbo) glDeleteBuffers(1,&game.worldVbo);
         if(game.atlas) glDeleteTextures(1,&game.atlas);
@@ -1164,10 +1171,20 @@ void render(GameState& game) {
     const Mat4 view=lookAt(eye,target,{0,1,0});
 
     sw::drawWorld(game,projection,view);
+    if(game.waterSceneTexture) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,game.waterSceneTexture);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,game.width,game.height);
+        glBindTexture(GL_TEXTURE_2D,0);
+    }
+    if(game.premiumBodyVbo) {
+        drawPremiumVehicle(game,projection,view,ground);
+    } else {
     std::vector<Vertex> player;
     player.reserve(5000);
     sw::buildPlayer(player,game);
     drawVertices(game,player,projection,view,true);
+    }
     drawOverlay(game);
     if(game.postReady) {
         runBloom(game);
@@ -1217,12 +1234,9 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
         const float xr=AMotionEvent_getX(event,0)/static_cast<float>(std::max(1,game->width));
         const float yr=AMotionEvent_getY(event,0)/static_cast<float>(std::max(1,game->height));
         if(yr<0.18f&&xr>0.35f&&xr<0.65f) {
-            for(int step=1;step<=5;++step) {
-                const int candidate=(game->selectedVehicle+step)%5;
-                if(game->originalVehicles[static_cast<size_t>(candidate)].loaded) {
-                    game->selectedVehicle=candidate;
-                    break;
-                }
+            for(int step=1;step<=6;++step) {
+                const int candidate=(game->selectedVehicle+step)%6;
+                if(activatePremiumVehicle(*game,candidate)) break;
             }
             game->vehicleSelectTouch=true;
             game->steering=0.0f;game->throttle=false;game->brake=false;
@@ -1252,7 +1266,7 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
 
 void android_main(android_app* app) {
     GameState game;
-    sw::loadOriginalVehicles(game,app->activity?app->activity->assetManager:nullptr);
+    game.selectedVehicle=0;
     app->userData=&game;
     app->onAppCmd=handleCommand;
     app->onInputEvent=handleInput;
