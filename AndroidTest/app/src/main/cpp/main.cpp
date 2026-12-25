@@ -989,6 +989,13 @@ void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
     glUseProgram(game.program);
     glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
     glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+    // This path draws world-space fallback geometry and the screen-space HUD,
+    // never a premium vehicle. Do not inherit the previous vehicle's matrix.
+    const Mat4 identity=identityMatrix();
+    if(game.locModel>=0)
+        glUniformMatrix4fv(game.locModel,1,GL_FALSE,identity.m);
+    if(game.locVehicleMode>=0)
+        glUniform1f(game.locVehicleMode,0.0f);
     glUniform1f(game.locTime,game.timeSeconds);
     const float sunAngle=(game.timeOfDay-6.0f)*PI/12.0f;
     const Vec3 sunWorld=normalise({std::cos(sunAngle),std::max(0.08f,std::sin(sunAngle)),0.32f});
@@ -1169,6 +1176,16 @@ void render(GameState& game) {
         static_cast<float>(game.width)/static_cast<float>(std::max(1,game.height)),
         0.1f,2600.0f);
     const Mat4 view=lookAt(eye,target,{0,1,0});
+
+    // World geometry is already in world space. Premium vehicle rendering
+    // leaves uModel/uVehicleMode set to the last wheel's transform, so reset
+    // both uniforms before drawing the world on every frame.
+    glUseProgram(game.program);
+    const Mat4 worldModel=identityMatrix();
+    if(game.locModel>=0)
+        glUniformMatrix4fv(game.locModel,1,GL_FALSE,worldModel.m);
+    if(game.locVehicleMode>=0)
+        glUniform1f(game.locVehicleMode,0.0f);
 
     sw::drawWorld(game,projection,view);
     if(game.waterSceneTexture) {
