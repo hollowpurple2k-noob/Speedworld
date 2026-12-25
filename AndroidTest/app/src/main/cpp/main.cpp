@@ -780,6 +780,9 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window) {
     game.locTexture=glGetUniformLocation(game.program,"uAtlas");
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
+    if(!createPostTargets(game)) {
+        LOGE("Bloom pipeline unavailable; continuing with the forward renderer");
+    }
     glViewport(0,0,game.width,game.height);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -793,10 +796,13 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window) {
 
 void shutdownDisplay(GameState& game) {
     if(game.display!=EGL_NO_DISPLAY) {
-        eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        if(game.context!=EGL_NO_CONTEXT)
+            eglMakeCurrent(game.display,game.surface,game.surface,game.context);
+        releasePostTargets(game);
         if(game.vbo) glDeleteBuffers(1,&game.vbo);
         if(game.atlas) glDeleteTextures(1,&game.atlas);
         if(game.program) glDeleteProgram(game.program);
+        eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
         if(game.context!=EGL_NO_CONTEXT) eglDestroyContext(game.display,game.context);
         if(game.surface!=EGL_NO_SURFACE) eglDestroySurface(game.display,game.surface);
         eglTerminate(game.display);
