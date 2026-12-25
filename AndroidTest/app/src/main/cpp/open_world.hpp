@@ -380,7 +380,7 @@ inline void hubChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& collid
         // Parking apron and repair pad.
         quadUV(out,{hx-18,h+0.08f,hz-18},{hx+18,h+0.08f,hz-18},
                {hx+18,h+0.08f,hz+18},{hx-18,h+0.08f,hz+18},
-               {0,1,0},7,0,0,4,4,0.38f,0.40f,0.42f);
+               {0,1,0},10,0,0,4,4,0.38f,0.40f,0.42f);
     }
 }
 
@@ -408,7 +408,7 @@ inline void airportChunk(std::vector<Vertex>& out,int ci,int cj) {
            {0,1,0},0,0,0,30,1,0.40f,0.42f,0.44f);
     quadUV(out,{AIRPORT_X+330,h+0.18f,AIRPORT_Z+65},{AIRPORT_X+510,h+0.18f,AIRPORT_Z+65},
            {AIRPORT_X+510,h+0.18f,AIRPORT_Z+210},{AIRPORT_X+330,h+0.18f,AIRPORT_Z+210},
-           {0,1,0},7,0,0,8,8,0.48f,0.49f,0.50f);
+           {0,1,0},10,0,0,8,8,0.48f,0.49f,0.50f);
     box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},8,0,0.50f,0.54f,0.58f);
     box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},9,0,0.22f,0.25f,0.29f);
     box(out,{AIRPORT_X+260,h+14,AIRPORT_Z+90},{18,28,18},7,0,0.48f,0.52f,0.56f);
