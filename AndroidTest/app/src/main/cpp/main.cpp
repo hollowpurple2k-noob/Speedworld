@@ -95,6 +95,14 @@ struct WorldCollider {
     float halfX=1.0f, halfZ=1.0f;
 };
 
+struct NativeVehicleMesh {
+    std::vector<Vertex> body;
+    std::array<std::vector<Vertex>,4> wheels;
+    std::array<Vec3,4> wheelCentres{};
+    std::array<float,4> wheelRadii{};
+    bool loaded=false;
+};
+
 struct GameState {
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLSurface surface = EGL_NO_SURFACE;
@@ -148,11 +156,8 @@ struct GameState {
     float velocityX = 0.0f, velocityZ = 0.0f;
     float currentElevation = 0.0f, timeOfDay = 9.0f;
     int currentBiome = 1;
-    std::vector<Vertex> originalBodyVertices;
-    std::array<std::vector<Vertex>,4> originalWheelVertices;
-    std::array<Vec3,4> originalWheelCenters{};
-    std::array<float,4> originalWheelRadii{};
-    bool originalVehicleLoaded = false;
+    std::array<NativeVehicleMesh,4> originalVehicles;
+    int selectedVehicle = 0;
     float wheelRotation = 0.0f;
     std::chrono::steady_clock::time_point previousFrame;
 };
