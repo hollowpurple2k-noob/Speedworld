@@ -509,6 +509,187 @@ GLuint createProgram() {
     return program;
 }
 
+GLuint createPostProgram(const char* fragmentSource) {
+    static const char* vertexSource =
+        "attribute vec2 aPosition; attribute vec2 aUV; varying vec2 vUV;\n"
+        "void main(){ vUV=aUV; gl_Position=vec4(aPosition,0.0,1.0); }\n";
+    const GLuint vert=compileShader(GL_VERTEX_SHADER,vertexSource);
+    const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fragmentSource);
+    if(!vert||!frag) { if(vert)glDeleteShader(vert);if(frag)glDeleteShader(frag);return 0; }
+    const GLuint program=glCreateProgram();
+    glAttachShader(program,vert); glAttachShader(program,frag);
+    glBindAttribLocation(program,0,"aPosition");
+    glBindAttribLocation(program,1,"aUV");
+    glLinkProgram(program);
+    glDeleteShader(vert);glDeleteShader(frag);
+    GLint ok=GL_FALSE;glGetProgramiv(program,GL_LINK_STATUS,&ok);
+    if(ok!=GL_TRUE) {
+        GLint len=0;glGetProgramiv(program,GL_INFO_LOG_LENGTH,&len);
+        std::vector<char> log(static_cast<size_t>(std::max(1,len)));
+        glGetProgramInfoLog(program,len,nullptr,log.data());
+        LOGE("Post shader link failed: %s",log.data());glDeleteProgram(program);return 0;
+    }
+    return program;
+}
+
+GLuint createRenderTexture(int width,int height) {
+    GLuint texture=0;
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    return texture;
+}
+
+void releasePostTargets(GameState& game) {
+    if(game.sceneDepthBuffer) glDeleteRenderbuffers(1,&game.sceneDepthBuffer);
+    if(game.sceneFramebuffer) glDeleteFramebuffers(1,&game.sceneFramebuffer);
+    if(game.bloomFramebuffer) glDeleteFramebuffers(1,&game.bloomFramebuffer);
+    if(game.blurFramebuffer) glDeleteFramebuffers(1,&game.blurFramebuffer);
+    if(game.sceneColorTexture) glDeleteTextures(1,&game.sceneColorTexture);
+    if(game.bloomTexture) glDeleteTextures(1,&game.bloomTexture);
+    if(game.blurTexture) glDeleteTextures(1,&game.blurTexture);
+    if(game.postVbo) glDeleteBuffers(1,&game.postVbo);
+    if(game.postBrightProgram) glDeleteProgram(game.postBrightProgram);
+    if(game.postBlurProgram) glDeleteProgram(game.postBlurProgram);
+    if(game.postCompositeProgram) glDeleteProgram(game.postCompositeProgram);
+    game.sceneDepthBuffer=game.sceneFramebuffer=game.bloomFramebuffer=game.blurFramebuffer=0;
+    game.sceneColorTexture=game.bloomTexture=game.blurTexture=0;
+    game.postVbo=game.postBrightProgram=game.postBlurProgram=game.postCompositeProgram=0;
+    game.postReady=false;
+}
+
+bool createPostTargets(GameState& game) {
+    static const char* brightSource =
+        "precision mediump float; uniform sampler2D uInput; varying vec2 vUV;\n"
+        "void main(){ vec3 c=texture2D(uInput,vUV).rgb; float peak=max(max(c.r,c.g),c.b);\n"
+        " float mask=clamp((peak-0.62)/0.38,0.0,1.0); gl_FragColor=vec4(c*mask*1.45,1.0); }\n";
+    static const char* blurSource =
+        "precision mediump float; uniform sampler2D uInput; uniform vec2 uTexel; uniform vec2 uDirection; varying vec2 vUV;\n"
+        "void main(){ vec3 c=texture2D(uInput,vUV).rgb*0.227027;\n"
+        " c+=texture2D(uInput,vUV+uDirection*uTexel*1.384615).rgb*0.1945946;\n"
+        " c+=texture2D(uInput,vUV-uDirection*uTexel*1.384615).rgb*0.1945946;\n"
+        " c+=texture2D(uInput,vUV+uDirection*uTexel*3.230769).rgb*0.0702703;\n"
+        " c+=texture2D(uInput,vUV-uDirection*uTexel*3.230769).rgb*0.0702703;\n"
+        " c+=texture2D(uInput,vUV+uDirection*uTexel*2.4).rgb*0.086;\n"
+        " c+=texture2D(uInput,vUV-uDirection*uTexel*2.4).rgb*0.086;\n"
+        " gl_FragColor=vec4(c,1.0); }\n";
+    static const char* compositeSource =
+        "precision mediump float; uniform sampler2D uScene; uniform sampler2D uBloom; varying vec2 vUV;\n"
+        "void main(){ vec3 base=texture2D(uScene,vUV).rgb; vec3 glow=texture2D(uBloom,vUV).rgb;\n"
+        " vec3 colour=base+glow*0.82; colour=colour/(vec3(1.0)+colour*0.18);\n"
+        " gl_FragColor=vec4(colour,1.0); }\n";
+
+    game.postBrightProgram=createPostProgram(brightSource);
+    game.postBlurProgram=createPostProgram(blurSource);
+    game.postCompositeProgram=createPostProgram(compositeSource);
+    if(!game.postBrightProgram||!game.postBlurProgram||!game.postCompositeProgram) {
+        releasePostTargets(game);return false;
+    }
+
+    game.bloomWidth=std::max(1,game.width/2);
+    game.bloomHeight=std::max(1,game.height/2);
+    glGenFramebuffers(1,&game.sceneFramebuffer);
+    game.sceneColorTexture=createRenderTexture(game.width,game.height);
+    glBindFramebuffer(GL_FRAMEBUFFER,game.sceneFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,
+                           game.sceneColorTexture,0);
+    glGenRenderbuffers(1,&game.sceneDepthBuffer);
+    glBindRenderbuffer(GL_RENDERBUFFER,game.sceneDepthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,game.width,game.height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,
+                               game.sceneDepthBuffer);
+    const GLenum sceneStatus=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+    glGenFramebuffers(1,&game.bloomFramebuffer);
+    game.bloomTexture=createRenderTexture(game.bloomWidth,game.bloomHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER,game.bloomFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,
+                           game.bloomTexture,0);
+    const GLenum bloomStatus=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+    glGenFramebuffers(1,&game.blurFramebuffer);
+    game.blurTexture=createRenderTexture(game.bloomWidth,game.bloomHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER,game.blurFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,
+                           game.blurTexture,0);
+    const GLenum blurStatus=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+
+    if(sceneStatus!=GL_FRAMEBUFFER_COMPLETE||bloomStatus!=GL_FRAMEBUFFER_COMPLETE||
+       blurStatus!=GL_FRAMEBUFFER_COMPLETE) {
+        LOGE("Post-process framebuffer unavailable: scene=0x%x bloom=0x%x blur=0x%x",
+             sceneStatus,bloomStatus,blurStatus);
+        releasePostTargets(game);return false;
+    }
+
+    glGenBuffers(1,&game.postVbo);
+    game.postReady=true;
+    LOGI("Half-resolution emission bloom pipeline ready: %dx%d",
+         game.bloomWidth,game.bloomHeight);
+    return true;
+}
+
+void drawPostQuad(GameState& game,GLuint program,GLuint inputTexture,
+                  GLuint secondTexture=0,float directionX=0.0f,float directionY=0.0f) {
+    static const GLfloat quadData[]={
+        -1,-1,0,0,  1,-1,1,0,
+        -1, 1,0,1,  1, 1,1,1
+    };
+    glUseProgram(program);
+    glBindBuffer(GL_ARRAY_BUFFER,game.postVbo);
+    glBufferData(GL_ARRAY_BUFFER,sizeof(quadData),quadData,GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),reinterpret_cast<void*>(0));
+    glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),
+                          reinterpret_cast<void*>(2*sizeof(GLfloat)));
+
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,inputTexture);
+    GLint loc=glGetUniformLocation(program,"uInput");
+    if(loc>=0) glUniform1i(loc,0);
+    loc=glGetUniformLocation(program,"uScene");
+    if(loc>=0) glUniform1i(loc,0);
+
+    if(secondTexture) {
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,secondTexture);
+        loc=glGetUniformLocation(program,"uBloom");
+        if(loc>=0) glUniform1i(loc,1);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    loc=glGetUniformLocation(program,"uTexel");
+    if(loc>=0) glUniform2f(loc,1.0f/static_cast<float>(game.bloomWidth),
+                           1.0f/static_cast<float>(game.bloomHeight));
+    loc=glGetUniformLocation(program,"uDirection");
+    if(loc>=0) glUniform2f(loc,directionX,directionY);
+
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    glDisableVertexAttribArray(0);glDisableVertexAttribArray(1);
+}
+
+void runBloom(GameState& game) {
+    if(!game.postReady) return;
+    glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER,game.bloomFramebuffer);
+    glViewport(0,0,game.bloomWidth,game.bloomHeight);
+    glClear(GL_COLOR_BUFFER_BIT);
+    drawPostQuad(game,game.postBrightProgram,game.sceneColorTexture);
+
+    glBindFramebuffer(GL_FRAMEBUFFER,game.blurFramebuffer);
+    glClear(GL_COLOR_BUFFER_BIT);
+    drawPostQuad(game,game.postBlurProgram,game.bloomTexture,0,1.0f,0.0f);
+
+    glBindFramebuffer(GL_FRAMEBUFFER,game.bloomFramebuffer);
+    glClear(GL_COLOR_BUFFER_BIT);
+    drawPostQuad(game,game.postBlurProgram,game.blurTexture,0,0.0f,1.0f);
+
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    glViewport(0,0,game.width,game.height);
+    drawPostQuad(game,game.postCompositeProgram,game.sceneColorTexture,game.bloomTexture);
+}
+
 void bindVertexLayout(GameState& game) {
     glBindBuffer(GL_ARRAY_BUFFER,game.vbo);
     const GLsizei stride=static_cast<GLsizei>(sizeof(Vertex));
