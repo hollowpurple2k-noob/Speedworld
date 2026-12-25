@@ -12,54 +12,53 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Download and inspect game-ready vehicle pack
+      - name: Download six premium vehicles and inspect GLB scenes
         shell: bash
         run: |
           set -euo pipefail
-          echo "Testing premium vehicle GLB endpoints"
-          for url in \
-            "https://vinish-models.pages.dev/premium-vehicles/flagship-luxury-saloon.glb" \
-            "https://vinish-models.pages.dev/premium-vehicles/premium-vehicles.zip" \
-            "https://vinish-characters.pages.dev/premium-vehicles/flagship-luxury-saloon.glb" \
-            "https://vinish-characters.pages.dev/premium-vehicles/premium-vehicles.zip" \
-            "https://vinish-models.pages.dev/vehicles/flagship-luxury-saloon.glb"; do
-            status=$(curl -L -s -o /dev/null -w '%{http_code} %{size_download}' --max-time 20 "$url" || true)
-            echo "$status $url"
+          mkdir -p /tmp/premium
+          models=(
+            flagship-luxury-saloon
+            v12-grand-tourer
+            mid-engine-supercar
+            electric-luxury-fastback
+            luxury-seven-seat-suv
+            luxury-crew-cab-pickup
+          )
+          for model in "${models[@]}"; do
+            url="https://vinish-characters.pages.dev/premium-vehicles/${model}.glb"
+            echo "Downloading ${model}"
+            curl -fL --retry 3 --retry-delay 2 "$url" -o "/tmp/premium/${model}.glb"
+            test -s "/tmp/premium/${model}.glb"
           done
-          curl -fL --retry 3 --retry-delay 2 "https://vinish-models.pages.dev/supercars/supercars.zip" -o /tmp/supercars.zip
-          unzip -l /tmp/supercars.zip
-          mkdir -p /tmp/supercars
-          unzip -q /tmp/supercars.zip -d /tmp/supercars
           python3 - <<'PY'
           import json, pathlib, struct
-          files=list(pathlib.Path('/tmp/supercars').rglob('*.glb'))
-          if not files: raise SystemExit('No GLB files found in downloaded pack')
-          for p in files:
-              b=p.read_bytes()
-              magic,version,total=struct.unpack_from('<4sII',b,0)
-              if magic!=b'glTF' or version!=2 or total!=len(b):
-                  raise SystemExit(f'Invalid GLB: {p}')
-              off=12; doc=None
+          from PIL import Image
+          from io import BytesIO
+          for p in sorted(pathlib.Path('/tmp/premium').glob('*.glb')):
+              b=p.read_bytes(); magic,version,total=struct.unpack_from('<4sII',b,0)
+              if magic!=b'glTF' or version!=2 or total!=len(b): raise SystemExit(f'Invalid GLB: {p}')
+              off=12; doc=None; binary=None
               while off+8<=len(b):
-                  n,k=struct.unpack_from('<II',b,off); off+=8
-                  chunk=b[off:off+n]; off+=n
-                  if k==0x4E4F534A: doc=json.loads(chunk.decode('utf-8').rstrip(' \\0'))
-              if not doc: raise SystemExit(f'Missing JSON chunk: {p}')
-              names=[n.get('name','') for n in doc.get('nodes',[])]
-              mats=[m.get('name','') for m in doc.get('materials',[])]
-              tris=0
-              for mesh in doc.get('meshes',[]):
-                  for prim in mesh.get('primitives',[]):
-                      if 'indices' in prim:
-                          a=doc['accessors'][prim['indices']]
-                          tris+=a['count']//3
-              print(f'ASSET {p.name}: tris={tris} scenes={len(doc.get("scenes",[]))} nodes={len(names)} meshes={len(doc.get("meshes",[]))} materials={len(mats)} images={len(doc.get("images",[]))}')
-              print('  nodes:', ', '.join(x for x in names if any(t in x.lower() for t in ('body','wheel','steering','door','bonnet','hood','engine')) )[:700])
-              print('  materials:', ', '.join(mats)[:600])
+                  n,k=struct.unpack_from('<II',b,off);off+=8;c=b[off:off+n];off+=n
+                  if k==0x4E4F534A:doc=json.loads(c.decode('utf-8').rstrip(' \\0'))
+                  elif k==0x004E4942:binary=c
+              tris=[]; names=[n.get('name','') for n in doc.get('nodes',[])]
+              for scene in doc.get('scenes',[]): pass
+              for mi,m in enumerate(doc.get('meshes',[])):
+                  count=0
+                  for prim in m.get('primitives',[]):
+                      ai=prim.get('indices')
+                      count+=doc['accessors'][ai]['count']//3 if ai is not None else doc['accessors'][prim['attributes']['POSITION']]['count']//3
+                  tris.append((m.get('name',str(mi)),count,len(m.get('primitives',[]))))
+              print(f'ASSET {p.name}: {len(b):,}B scenes={[(x.get("name"),len(x.get("nodes",[]))) for x in doc.get("scenes",[])]} nodes={len(names)} meshes={len(tris)} materials={len(doc.get("materials",[]))} images={len(doc.get("images",[]))} tris={sum(t[1] for t in tris):,}')
+              print('  mesh stats:',tris)
+              print('  nodes:',[(i,n.get('name'),n.get('mesh'),n.get('translation'),n.get('rotation'),n.get('children'),n.get('extras')) for i,n in enumerate(doc.get('nodes',[])) if n.get('name')])
+              print('  material names:', ', '.join(m.get('name','') for m in doc.get('materials',[]))[:900])
           PY
-      - name: Upload source pack for processing
+      - name: Upload premium vehicle models
         uses: actions/upload-artifact@v4
         with:
-          name: speedworld-vehicle-source-pack
-          path: /tmp/supercars.zip
+          name: speedworld-premium-vehicle-source
+          path: /tmp/premium/*.glb
           retention-days: 7
