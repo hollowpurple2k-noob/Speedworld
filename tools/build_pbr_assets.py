@@ -2,8 +2,8 @@
 """Build compact native PBR atlases from the original SPEEDWORLD v12 textures.
 
 Atlas layout matches native material IDs:
-0 asphalt, 1 grass/soil, 2 timber, 3 foliage, 4 automotive paint,
-5 tinted glass, 6 concrete/metal, 7 brick/rock.
+0 asphalt, 1 grass, 2 timber, 3 foliage, 4 CC0 vehicle PBR, 5 glass,
+6 concrete, 7 rock, 8 brick, 9 roof, 10 dirt/gravel, 11 metallic trim.
 The generated RGBA files are raw pixels to keep the Android runtime decoder tiny.
 """
 from __future__ import annotations
@@ -114,7 +114,9 @@ def main():
             generated.append(ImageOps.fit(tile,(TILE,TILE),method=Image.Resampling.LANCZOS))
     # Material IDs must match the C++ world mesh. Vehicle colour palette is
     # retained from v12; glass is a physically tinted, low-roughness surface.
-    car = ImageOps.fit(source["car"],(TILE,TILE),method=Image.Resampling.LANCZOS)
+    car_path=ROOT/"tools/cc0_car_basecolor.png"
+    car = Image.open(car_path).convert("RGB") if car_path.exists() else source["car"]
+    car = ImageOps.fit(car,(TILE,TILE),method=Image.Resampling.LANCZOS)
     glass = Image.new("RGB",(TILE,TILE))
     gp = glass.load()
     for y in range(TILE):
@@ -146,6 +148,18 @@ def main():
                        Image.new("RGBA",(TILE,TILE),(128,128,255,255)))
         orms.append(make_orm(height,rough,metal))
         heights.append(height.convert("RGBA"))
+    # Preserve the CC0 model's artist-authored tangent normal and glTF
+    # metallic-roughness channels instead of deriving them from its albedo.
+    normal_path=ROOT/"tools/cc0_car_normal.png"
+    if normal_path.exists():
+        normals[4]=ImageOps.fit(Image.open(normal_path).convert("RGBA"),(TILE,TILE),method=Image.Resampling.LANCZOS)
+    mr_path=ROOT/"tools/cc0_car_metalrough.png"
+    if mr_path.exists():
+        mr=ImageOps.fit(Image.open(mr_path).convert("RGB"),(TILE,TILE),method=Image.Resampling.LANCZOS)
+        channels=mr.split()
+        ao=Image.new("L",(TILE,TILE),255)
+        alpha=Image.new("L",(TILE,TILE),255)
+        orms[4]=Image.merge("RGBA",(ao,channels[1],channels[2],alpha))
     OUT.mkdir(parents=True, exist_ok=True)
     write_raw(atlas([im.convert("RGBA") for im in bases]), "albedo.png")
     write_raw(atlas(normals), "normal.png")
