@@ -627,15 +627,15 @@ inline void appendAutomotiveDetails(std::vector<Vertex>& out,const GameState& ga
         box(detail,{side*1.02f,-0.17f,0.0f},{0.15f,0.11f,2.55f},6,0.0f,0.035f,0.040f,0.048f);
         box(detail,{side*0.98f,0.37f,1.05f},{0.16f,0.16f,0.28f},6,0.0f,0.055f,0.062f,0.070f);
         box(detail,{side*1.08f,0.39f,1.05f},{0.06f,0.10f,0.18f},5,0.0f,0.14f,0.22f,0.28f);
-        box(detail,{side*1.01f,0.46f,0.12f},{0.035f,0.055f,0.30f},6,0.0f,0.58f,0.60f,0.62f);
+        box(detail,{side*1.01f,0.46f,0.12f},{0.035f,0.055f,0.30f},11,0.0f,0.58f,0.60f,0.62f);
         // Brake discs and calipers sit just inside the source wheel meshes.
         for(float axleZ : {-1.43f,1.43f}) {
-            cylinderX(detail,side*0.90f,0.30f,axleZ,0.255f,0.045f,4,24);
+            cylinderX(detail,side*0.90f,0.30f,axleZ,0.255f,0.045f,11,24);
             box(detail,{side*0.90f,0.31f,axleZ+0.17f},{0.11f,0.22f,0.12f},6,0.0f,0.48f,0.12f,0.055f);
         }
     }
     // Fine front/rear badges, plate and a restrained hood crease.
-    box(detail,{0.0f,0.04f,2.285f},{0.28f,0.035f,0.025f},6,0.0f,0.48f,0.52f,0.55f);
+    box(detail,{0.0f,0.04f,2.285f},{0.28f,0.035f,0.025f},11,0.0f,0.48f,0.52f,0.55f);
     box(detail,{0.0f,0.12f,-2.285f},{0.38f,0.12f,0.025f},6,0.0f,0.72f,0.75f,0.76f);
     for(const Vertex& source:detail) {
         Vertex v=source;
