@@ -254,7 +254,7 @@ inline void roadChunk(std::vector<Vertex>& out,int ci,int cj) {
                 };
                 const Vec3 a=point(t,c0-hw),b=point(t,c0+hw),c=point(t1,c1-hw),d=point(t1,c1+hw);
                 const bool gravel=hash(kk,axis,5)<0.25f;
-                quadUV(out,a,c,b,d,{0,1,0},gravel?7.0f:0.0f,
+                quadUV(out,a,c,b,d,{0,1,0},gravel?10.0f:0.0f,
                        0.0f,t/18.0f,1.0f,t1/18.0f,
                        gravel?0.78f:0.86f,gravel?0.70f:0.86f,gravel?0.58f:0.88f);
                 // Continuous pale edge paint and intermittent centre dashes.
@@ -330,17 +330,17 @@ inline void cityChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colli
             const float cr=shades[facade][0],cg=shades[facade][1],cb=shades[facade][2];
             const float doorwayWidth=std::min(8.0f,w*0.58f);
             if(!accessible) {
-                box(out,{x,y,z},{w,h,d},7,0,cr,cg,cb);
+                box(out,{x,y,z},{w,h,d},8,0,cr,cg,cb);
                 colliders.push_back({x,z,w*0.5f+1.8f,d*0.5f+1.8f});
             } else {
                 const float wall=1.4f,side=(w-doorwayWidth)*0.5f;
-                box(out,{x,base+h-wall*0.5f,z},{w,wall,d},7,0,cr,cg,cb);
-                box(out,{x,base+h*0.5f,z-d*0.5f+wall*0.5f},{w,h,wall},7,0,cr,cg,cb);
-                box(out,{x-w*0.5f+wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
-                box(out,{x+w*0.5f-wall*0.5f,base+h*0.5f,z},{wall,h,d},7,0,cr,cg,cb);
-                box(out,{x-side*0.5f-doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
-                box(out,{x+side*0.5f+doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},7,0,cr,cg,cb);
-                box(out,{x,base+h-0.45f,z+d*0.5f-wall*0.5f},{doorwayWidth,0.9f,wall},7,0,cr,cg,cb);
+                box(out,{x,base+h-wall*0.5f,z},{w,wall,d},8,0,cr,cg,cb);
+                box(out,{x,base+h*0.5f,z-d*0.5f+wall*0.5f},{w,h,wall},8,0,cr,cg,cb);
+                box(out,{x-w*0.5f+wall*0.5f,base+h*0.5f,z},{wall,h,d},8,0,cr,cg,cb);
+                box(out,{x+w*0.5f-wall*0.5f,base+h*0.5f,z},{wall,h,d},8,0,cr,cg,cb);
+                box(out,{x-side*0.5f-doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},8,0,cr,cg,cb);
+                box(out,{x+side*0.5f+doorwayWidth*0.5f,base+h*0.5f,z+d*0.5f-wall*0.5f},{side,h,wall},8,0,cr,cg,cb);
+                box(out,{x,base+h-0.45f,z+d*0.5f-wall*0.5f},{doorwayWidth,0.9f,wall},8,0,cr,cg,cb);
                 box(out,{x,base+0.12f,z},{doorwayWidth*0.78f,0.12f,d*0.62f},6,0.12f,0.10f,0.66f,0.80f);
                 box(out,{x,base+2.1f,z+d*0.5f+0.10f},{doorwayWidth*0.84f,0.12f,0.18f},6,0.4f,0.10f,0.82f,1.0f);
             }
@@ -352,7 +352,7 @@ inline void cityChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colli
                 box(out,{x,wy,z+d*0.5f+0.045f},{w*0.76f,0.62f,0.07f},5,0.05f,0.30f,0.62f,0.72f);
                 if(windows>3) box(out,{x-w*0.29f,wy,z+d*0.5f+0.06f},{0.10f,0.88f,0.06f},6,0,0.25f,0.28f,0.31f);
             }
-            box(out,{x,base+h+0.35f,z},{w*0.48f,0.7f,d*0.35f},6,0,0.28f,0.30f,0.32f);
+            box(out,{x,base+h+0.35f,z},{w*0.48f,0.7f,d*0.35f},9,0,0.28f,0.30f,0.32f);
             if(accessible) {
                 box(out,{x,base+1.8f,z+d*0.5f+0.16f},{doorwayWidth*0.92f,0.10f,0.12f},6,0.55f,0.10f,0.78f,0.96f);
             }
@@ -372,9 +372,9 @@ inline void hubChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& collid
         if(hx<x0||hx>=x0+CHUNK||hz<z0||hz>=z0+CHUNK) continue;
         const float h=height(hx,hz);
         if(h<4||h>130||std::abs(height(hx+22,hz)-h)>8||std::abs(height(hx,hz+22)-h)>8) continue;
-        box(out,{hx,h+3.3f,hz},{20,6.6f,15},7,0,0.42f,0.46f,0.50f);
+        box(out,{hx,h+3.3f,hz},{20,6.6f,15},8,0,0.42f,0.46f,0.50f);
         colliders.push_back({hx,hz,11.0f,9.0f});
-        box(out,{hx,h+6.8f,hz},{21,0.55f,16},6,0,0.20f,0.24f,0.28f);
+        box(out,{hx,h+6.8f,hz},{21,0.55f,16},9,0,0.20f,0.24f,0.28f);
         box(out,{hx,h+2.6f,hz+7.7f},{8,4.9f,0.16f},5,0.18f,0.10f,0.50f,0.68f);
         box(out,{hx,h+1.2f,hz+7.85f},{5.5f,0.22f,0.20f},6,0.75f,0.08f,0.82f,1.0f);
         // Parking apron and repair pad.
@@ -409,8 +409,8 @@ inline void airportChunk(std::vector<Vertex>& out,int ci,int cj) {
     quadUV(out,{AIRPORT_X+330,h+0.18f,AIRPORT_Z+65},{AIRPORT_X+510,h+0.18f,AIRPORT_Z+65},
            {AIRPORT_X+510,h+0.18f,AIRPORT_Z+210},{AIRPORT_X+330,h+0.18f,AIRPORT_Z+210},
            {0,1,0},7,0,0,8,8,0.48f,0.49f,0.50f);
-    box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},7,0,0.50f,0.54f,0.58f);
-    box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},6,0,0.22f,0.25f,0.29f);
+    box(out,{AIRPORT_X+400,h+8,AIRPORT_Z+165},{110,16,78},8,0,0.50f,0.54f,0.58f);
+    box(out,{AIRPORT_X+400,h+16.2f,AIRPORT_Z+165},{112,0.8f,80},9,0,0.22f,0.25f,0.29f);
     box(out,{AIRPORT_X+260,h+14,AIRPORT_Z+90},{18,28,18},7,0,0.48f,0.52f,0.56f);
     box(out,{AIRPORT_X+260,h+29,AIRPORT_Z+90},{24,2,24},6,0.2f,0.18f,0.66f,0.78f);
 }
