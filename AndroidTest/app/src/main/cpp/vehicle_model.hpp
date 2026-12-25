@@ -69,20 +69,20 @@ inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,Native
 
 inline bool loadOriginalVehicles(GameState& game,AAssetManager* manager) {
     if(!manager) return false;
-    const char* names[4]={"beatall","landy","toyo","tristar"};
+    const char* names[5]={"beatall","landy","toyo","tristar","modern_sedan"};
     bool allLoaded=true;
-    for(int i=0;i<4;++i) {
+    for(int i=0;i<5;++i) {
         char path[64]{};
         std::snprintf(path,sizeof(path),"models/vehicle_%s.swm",names[i]);
         if(!readVehicleAsset(manager,path,game.originalVehicles[static_cast<size_t>(i)]))
             allLoaded=false;
     }
-    game.selectedVehicle=0;
+    game.selectedVehicle=game.originalVehicles[4].loaded?4:0;
     if(!game.originalVehicles[0].loaded) {
         LOGE("Original SPEEDWORLD GT model unavailable; procedural fallback remains active");
         return false;
     }
-    LOGI("Original v12 vehicle roster: %s",allLoaded?"4/4 models loaded":"partial mesh roster loaded");
+    LOGI("Vehicle roster: %s",allLoaded?"4 original + CC0 modern sedan loaded":"partial mesh roster loaded");
     return allLoaded;
 }
 } // namespace sw
