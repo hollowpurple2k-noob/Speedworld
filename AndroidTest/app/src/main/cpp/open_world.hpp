@@ -77,6 +77,12 @@ inline RoadHit nearestRoad(float x,float z) {
 }
 inline float cityBaseHeight() { static const float h=std::max(8.0f,rawHeight(CITY_X,CITY_Z)); return h; }
 inline float airportBaseHeight() { static const float h=std::max(8.0f,rawHeight(AIRPORT_X,AIRPORT_Z)); return h; }
+constexpr float LAKE_X=520.0f;
+constexpr float LAKE_Z=420.0f;
+constexpr float LAKE_RADIUS=170.0f;
+inline float lakeSurface() { return rawHeight(LAKE_X,LAKE_Z)+8.0f; }
+inline float lakeDistance(float x,float z) { return std::hypot(x-LAKE_X,z-LAKE_Z); }
+
 inline float height(float x,float z) {
     float b=rawHeight(x,z);
     const RoadHit r=nearestRoad(x,z);
@@ -97,6 +103,12 @@ inline float height(float x,float z) {
     const float cz=std::max(std::abs(z-CITY_Z)-CITY_HALF,0.0f);
     const float cityDistance=std::hypot(cx,cz);
     if(cityDistance<160.0f) b+=(cityBaseHeight()-b)*(1.0f-smooth(0.0f,160.0f,cityDistance));
+    // Shallow lake basin with a sloped shoreline, leaving a visible water plane.
+    const float ld=lakeDistance(x,z);
+    if(ld<LAKE_RADIUS+35.0f) {
+        const float basin=lakeSurface()-5.0f+5.0f*smooth(0.0f,LAKE_RADIUS+35.0f,ld);
+        b+=(basin-b)*(1.0f-smooth(LAKE_RADIUS,LAKE_RADIUS+35.0f,ld));
+    }
     return b;
 }
 inline int biome(float x,float z,float h) {
@@ -190,6 +202,34 @@ inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
         // Up-facing winding.
         emit(x,z);emit(x,z+2);emit(x+2,z);
         emit(x+2,z);emit(x,z+2);emit(x+2,z+2);
+    }
+}
+
+inline void waterChunk(std::vector<Vertex>& out,int ci,int cj) {
+    const float x0=ci*CHUNK,z0=cj*CHUNK;
+    if(x0+CHUNK<LAKE_X-LAKE_RADIUS||x0>LAKE_X+LAKE_RADIUS||
+       z0+CHUNK<LAKE_Z-LAKE_RADIUS||z0>LAKE_Z+LAKE_RADIUS) return;
+    const float level=lakeSurface();
+    constexpr float step=20.0f;
+    const int ix0=static_cast<int>(std::floor((std::max(x0,LAKE_X-LAKE_RADIUS)-LAKE_X)/step));
+    const int ix1=static_cast<int>(std::ceil((std::min(x0+CHUNK,LAKE_X+LAKE_RADIUS)-LAKE_X)/step));
+    const int iz0=static_cast<int>(std::floor((std::max(z0,LAKE_Z-LAKE_RADIUS)-LAKE_Z)/step));
+    const int iz1=static_cast<int>(std::ceil((std::min(z0+CHUNK,LAKE_Z+LAKE_RADIUS)-LAKE_Z)/step));
+    auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d) {
+        const Vec3 n={0,1,0};
+        vertex(out,a,n,a.x/22.0f,a.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+        vertex(out,c,n,c.x/22.0f,c.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+        vertex(out,b,n,b.x/22.0f,b.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+        vertex(out,b,n,b.x/22.0f,b.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+        vertex(out,c,n,c.x/22.0f,c.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+        vertex(out,d,n,d.x/22.0f,d.z/22.0f,5.0f,0.46f,0.72f,0.82f,0.82f,2.0f);
+    };
+    for(int iz=iz0;iz<iz1;++iz) for(int ix=ix0;ix<ix1;++ix) {
+        const float xa=LAKE_X+ix*step,xb=xa+step;
+        const float za=LAKE_Z+iz*step,zb=za+step;
+        const float mx=(xa+xb)*0.5f,mz=(za+zb)*0.5f;
+        if(std::hypot(mx-LAKE_X,mz-LAKE_Z)>LAKE_RADIUS-5.0f) continue;
+        emit({xa,level,za},{xb,level,za},{xa,level,zb},{xb,level,zb});
     }
 }
 
@@ -430,8 +470,9 @@ inline void vegetationChunk(std::vector<Vertex>& out,std::vector<WorldCollider>&
     }
 }
 
-inline void buildChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& colliders,int ci,int cj) {
+inline void buildChunk(std::vector<Vertex>& out,std::vector<Vertex>& water,std::vector<WorldCollider>& colliders,int ci,int cj) {
     terrainChunk(out,ci,cj);
+    waterChunk(water,ci,cj);
     roadChunk(out,ci,cj);
     vegetationChunk(out,colliders,ci,cj);
     cityChunk(out,colliders,ci,cj);
@@ -441,15 +482,18 @@ inline void buildChunk(std::vector<Vertex>& out,std::vector<WorldCollider>& coll
 }
 inline void rebuildWorld(GameState& game) {
     std::vector<Vertex> mesh;
+    std::vector<Vertex> water;
     std::vector<WorldCollider> colliders;
     mesh.reserve(700000);
+    water.reserve(30000);
     colliders.reserve(1800);
     const int cx=static_cast<int>(std::floor(game.worldX/CHUNK));
     const int cz=static_cast<int>(std::floor(game.worldZ/CHUNK));
     for(int j=-RADIUS;j<=RADIUS;++j)
         for(int i=-RADIUS;i<=RADIUS;++i)
-            buildChunk(mesh,colliders,cx+i,cz+j);
+            buildChunk(mesh,water,colliders,cx+i,cz+j);
     game.worldVertices.swap(mesh);
+    game.worldWaterVertices.swap(water);
     game.worldColliders.swap(colliders);
     game.worldChunkX=cx; game.worldChunkZ=cz; game.worldDirty=false;
     LOGI("Open world streamed: centre chunk %d,%d | %zu vertices | 7x7 chunks",
