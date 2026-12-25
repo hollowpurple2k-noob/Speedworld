@@ -1,49 +1,50 @@
 # SPEEDWORLD
 
-Speedworld is transitioning from a single-file Three.js browser prototype to a native Unreal Engine 5.9 C++ Android game.
+Speedworld is being rebuilt from its original Three.js browser prototype into a native Android C++ driving game, with a separate Unreal Engine 5.9 project scaffold retained for the longer-term high-end game target.
 
-## Project layout
+## Current Android C++ test build
 
-- `Speedworld.uproject` — Unreal Engine project entry point.
-- `Source/Speedworld/` — native Unreal C++ game module, game mode, and Chaos vehicle pawn.
-- `Config/` — default game mode, Android package identity, and starter keyboard controls.
-- `AndroidTest/` — separate native Android NDK C++ smoke-test app using OpenGL ES. This is used to verify that a real ARM64 APK can be built and installed on a phone; it is not the Unreal Engine game or a completed port.
-- `index.html` — preserved original browser prototype and gameplay reference.
+The `AndroidTest/` directory builds a native ARM64 Android application using C++17, Android NativeActivity, OpenGL ES 2, EGL and CMake.
 
-## Native Android test APK
+The test scene now includes:
+- A procedural 3D road, roadside terrain and faceted distant ridgelines.
+- Procedural trees, rocks, guardrails, warning signs, posts and street lights.
+- Procedural car meshes with body panels, cabin glass, wheels, mirrors, grille and lights.
+- A generated texture atlas for asphalt, grass, bark, foliage, paint, glass, metal and concrete.
+- Directional diffuse/specular lighting, distance fog, subtle UV distortion and emissive light surfaces.
+- Touch steering, acceleration and braking, with a simple speed display.
 
-The `AndroidTest/` project builds a small landscape driving-scene test using C++17, Android NativeActivity, and OpenGL ES 2. It includes basic touch steering, acceleration, braking, a moving road marker, and a simple vehicle graphic.
+This is a native-renderer prototype, not yet a finished AAA game. It uses lightweight procedural geometry and a generated runtime texture atlas rather than licensed photorealistic asset packs. It currently implements distance fog and emissive surfaces, not a full ray-marched volumetric-fog system or multi-pass screen-space bloom.
 
-A GitHub Actions workflow at `.github/workflows/android-native-test.yml` builds a debug APK for `arm64-v8a` when the AndroidTest project changes. It also supports manual runs from the repository's Actions tab. The generated artifact is named `speedworld-cpp-arm64-debug-apk` and contains `app-debug.apk`.
+## Android build pipeline
 
-This test app is deliberately separate from Unreal so the Android packaging pipeline can be verified without claiming that the Unreal Engine project has already been packaged.
+The workflow at `.github/workflows/android-native-test.yml` builds an ARM64 debug APK on pushes to `AndroidTest/**` and supports manual dispatch. It caches the Android debug signing key so subsequent debug APK builds from this workflow can be installed as updates over an earlier build with the same app ID.
 
-## Open the Unreal project
+The CI verification checks:
+- The APK file exists and is non-empty.
+- The ARM64 native library is packaged.
+- The library exports both `ANativeActivity_onCreate` and `android_main`.
+- The APK signature verifies.
 
-1. Install Unreal Engine 5.9 with Android platform support.
-2. Open `Speedworld.uproject` and allow Unreal to generate project files.
-3. Build the Development Editor target.
-4. Create a vehicle Blueprint derived from `ASpeedworldVehiclePawn`.
-5. Assign a vehicle skeletal mesh, physics asset, wheel classes, and a configured Chaos wheeled-vehicle movement setup.
-6. Create a map and assign it as the project's startup map.
-7. Add touch controls in UMG, binding throttle, steering, brake, and handbrake to the pawn's Blueprint-callable functions.
+The native-app glue is compiled directly into `libspeedworld.so`. This is required because Android's NativeActivity loader resolves `ANativeActivity_onCreate` dynamically; merely placing the glue in a static archive may allow the linker to discard that symbol.
 
-## Unreal migration status
+Download build artifacts from the repository's Actions runs. Artifacts expire after 14 days.
 
-The repository contains the native Unreal C++ project foundation and a Chaos vehicle pawn interface. It is not yet a complete port or a build-tested Unreal Android game. The original Three.js prototype remains intact as a reference while its vehicle, world-generation, traffic, challenges, garage, map, and UI systems are migrated and rebuilt as Unreal systems.
+## Project structure
 
-Unreal Android packaging requires a compatible Unreal Engine installation and the matching Android toolchain. A standard GitHub-hosted runner does not include the licensed Unreal Engine distribution, so the standalone NDK test does not replace the eventual Unreal packaging step.
+- `AndroidTest/` — native Android C++ test app and OpenGL ES renderer.
+- `Speedworld.uproject` and `Source/Speedworld/` — Unreal Engine C++ game foundation.
+- `Config/` — Unreal game and Android configuration.
+- `index.html` — preserved Three.js prototype and gameplay reference.
 
-## Android strategy
+## Unreal Engine project status
 
-Target ARM64 Android devices first. For the Unreal game, start with Unreal's mobile rendering path and scalable device profiles, then add dynamic level of detail, world streaming, instanced environment meshes, texture streaming, and device-specific quality tiers. High-end rendering features must be selected per device capability and validated on real phones.
+The Unreal project contains a C++ game module, game mode and Chaos vehicle pawn interface. It is not yet a complete port or a build-tested Unreal Android game. It still needs a configured vehicle Blueprint, skeletal mesh, physics asset, wheel classes, playable map, touch UI, world assets and a licensed Unreal build environment.
 
-## Unreal starter controls
+The standalone NDK APK proves the native Android C++ packaging and deployment path; it does not package Unreal Engine or replace the eventual Unreal build.
 
-Keyboard mappings:
-- W / S: throttle / reverse
-- A / D: steering
-- Space: brake
-- Left Shift: handbrake
+## Graphics and performance strategy
 
-Controller mappings are included for throttle, steering, and handbrake. Touch UI for the Unreal project remains to be implemented.
+Target ARM64 Android devices first. Build quality through real geometry, material maps, normal/detail maps, controlled specular/emissive response, distance fog, sensible LODs and texture streaming. Screen-space bloom, true volumetric fog and advanced post-processing need an explicit render-target pipeline and should be profiled on the target phone.
+
+Package size is not a performance target by itself. Additional megabytes should come from useful models, textures, audio or levels, not filler files. The scene should scale its draw distance, geometry density, texture resolution and effects to device capability.
