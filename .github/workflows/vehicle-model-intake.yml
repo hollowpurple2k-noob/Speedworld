@@ -33,8 +33,6 @@ jobs:
           done
           python3 - <<'PY'
           import json, pathlib, struct
-          from PIL import Image
-          from io import BytesIO
           for p in sorted(pathlib.Path('/tmp/premium').glob('*.glb')):
               b=p.read_bytes(); magic,version,total=struct.unpack_from('<4sII',b,0)
               if magic!=b'glTF' or version!=2 or total!=len(b): raise SystemExit(f'Invalid GLB: {p}')
@@ -44,7 +42,6 @@ jobs:
                   if k==0x4E4F534A:doc=json.loads(c.decode('utf-8').rstrip(' \\0'))
                   elif k==0x004E4942:binary=c
               tris=[]; names=[n.get('name','') for n in doc.get('nodes',[])]
-              for scene in doc.get('scenes',[]): pass
               for mi,m in enumerate(doc.get('meshes',[])):
                   count=0
                   for prim in m.get('primitives',[]):
