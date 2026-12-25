@@ -16,6 +16,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "Testing premium vehicle GLB endpoints"
+          for url in \
+            "https://vinish-models.pages.dev/premium-vehicles/flagship-luxury-saloon.glb" \
+            "https://vinish-models.pages.dev/premium-vehicles/premium-vehicles.zip" \
+            "https://vinish-characters.pages.dev/premium-vehicles/flagship-luxury-saloon.glb" \
+            "https://vinish-characters.pages.dev/premium-vehicles/premium-vehicles.zip" \
+            "https://vinish-models.pages.dev/vehicles/flagship-luxury-saloon.glb"; do
+            status=$(curl -L -s -o /dev/null -w '%{http_code} %{size_download}' --max-time 20 "$url" || true)
+            echo "$status $url"
+          done
           curl -fL --retry 3 --retry-delay 2 "https://vinish-models.pages.dev/supercars/supercars.zip" -o /tmp/supercars.zip
           unzip -l /tmp/supercars.zip
           mkdir -p /tmp/supercars
