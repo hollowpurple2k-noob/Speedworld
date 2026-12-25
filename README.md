@@ -11,14 +11,14 @@ The test scene now includes:
 - Procedural trees, rocks, guardrails, warning signs, posts and street lights.
 - Procedural car meshes with body panels, cabin glass, wheels, mirrors, grille and lights.
 - A generated texture atlas for asphalt, grass, bark, foliage, paint, glass, metal and concrete.
-- Directional diffuse/specular lighting, distance fog, subtle UV distortion and emissive light surfaces.
+- Directional diffuse/specular lighting, a low-cost four-sample height-fog approximation, subtle UV distortion, emissive light surfaces and a half-resolution bloom extraction/blur/composite pass.
 - Touch steering, acceleration and braking, with a simple speed display.
 
-This is a native-renderer prototype, not yet a finished AAA game. It uses lightweight procedural geometry and a generated runtime texture atlas rather than licensed photorealistic asset packs. It currently implements distance fog and emissive surfaces, not a full ray-marched volumetric-fog system or multi-pass screen-space bloom.
+This is a native-renderer prototype, not yet a finished AAA game. It uses lightweight procedural geometry and a generated runtime texture atlas rather than licensed photorealistic asset packs. The fog is a deliberately inexpensive four-sample approximation, not a high-quality production volumetric solution; the bloom is a half-resolution screen-space pass tuned for mobile.
 
 ## Android build pipeline
 
-The workflow at `.github/workflows/android-native-test.yml` builds an ARM64 debug APK on pushes to `AndroidTest/**` and supports manual dispatch. It caches the Android debug signing key so subsequent debug APK builds from this workflow can be installed as updates over an earlier build with the same app ID.
+The workflow at `.github/workflows/android-native-test.yml` builds an ARM64 debug APK on pushes to `AndroidTest/**` and supports manual dispatch. It caches the Android debug signing key and assigns an increasing versionCode from the GitHub Actions run number, allowing subsequent debug APK builds from this workflow to be installed as updates over earlier builds with the same app ID.
 
 The CI verification checks:
 - The APK file exists and is non-empty.
