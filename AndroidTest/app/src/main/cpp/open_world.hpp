@@ -469,18 +469,55 @@ inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
     for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
 }
 inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
-    const size_t start=out.size();
-    addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
     const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
     const float ground=height(game.worldX,game.worldZ);
-    for(size_t i=start;i<out.size();++i) {
-        Vertex& v=out[i];
-        const float lx=v.px,lz=v.pz;
-        v.px=game.worldX+cs*lx+sn*lz;
-        v.pz=game.worldZ-sn*lx+cs*lz;
-        const float nx=v.nx,nz=v.nz;
-        v.nx=cs*nx+sn*nz;v.nz=-sn*nx+cs*nz;
-        v.py+=ground;
+    if(game.originalVehicleLoaded) {
+        // Body and wheel meshes are decoded from the exact geometry embedded in v12.
+        auto appendBody=[&](const Vertex& source) {
+            Vertex v=source;
+            const float lx=source.px,lz=-source.pz;
+            const float nx=source.nx,nz=-source.nz;
+            v.px=game.worldX+cs*lx+sn*lz;
+            v.py=ground+source.py;
+            v.pz=game.worldZ-sn*lx+cs*lz;
+            v.nx=cs*nx+sn*nz;
+            v.nz=-sn*nx+cs*nz;
+            out.push_back(v);
+        };
+        for(const Vertex& v:game.originalBodyVertices) appendBody(v);
+        const float spinC=std::cos(game.wheelRotation),spinS=std::sin(game.wheelRotation);
+        for(size_t wheel=0;wheel<4;++wheel) {
+            const Vec3 centre=game.originalWheelCenters[wheel];
+            for(const Vertex& source:game.originalWheelVertices[wheel]) {
+                Vertex v=source;
+                const float localY=spinC*source.py+spinS*source.pz;
+                const float localZ=-spinS*source.py+spinC*source.pz;
+                const float lx=centre.x+source.px;
+                const float ly=centre.y+localY;
+                const float lz=-(centre.z+localZ);
+                const float ny=spinC*source.ny+spinS*source.nz;
+                const float nz=-( -spinS*source.ny+spinC*source.nz );
+                v.px=game.worldX+cs*lx+sn*lz;
+                v.py=ground+ly;
+                v.pz=game.worldZ-sn*lx+cs*lz;
+                v.nx=cs*source.nx+sn*nz;
+                v.ny=ny;
+                v.nz=-sn*source.nx+cs*nz;
+                out.push_back(v);
+            }
+        }
+    } else {
+        const size_t start=out.size();
+        addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
+        for(size_t i=start;i<out.size();++i) {
+            Vertex& v=out[i];
+            const float lx=v.px,lz=v.pz;
+            v.px=game.worldX+cs*lx+sn*lz;
+            v.pz=game.worldZ-sn*lx+cs*lz;
+            const float nx=v.nx,nz=v.nz;
+            v.nx=cs*nx+sn*nz;v.nz=-sn*nx+cs*nz;
+            v.py+=ground;
+        }
     }
     sphere(out,{game.worldX,ground+0.035f,game.worldZ},{1.25f,0.035f,2.0f},0,5,9,
            0,0.20f,0.20f,0.22f);
@@ -511,6 +548,7 @@ inline void updateDriving(GameState& game,float dt) {
     game.worldX+=game.velocityX*dt;
     game.worldZ+=game.velocityZ*dt;
     game.speed=std::hypot(game.velocityX,game.velocityZ);
+    game.wheelRotation=std::fmod(game.wheelRotation+game.speed*dt/0.291f,6.2831853f);
     game.carOffset=0.0f;
     game.worldDistance=std::hypot(game.worldX,game.worldZ);
     game.currentElevation=height(game.worldX,game.worldZ);
