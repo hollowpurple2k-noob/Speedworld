@@ -165,7 +165,7 @@ def main():
     write_raw(atlas(normals), "normal.png")
     write_raw(atlas(orms), "orm.png")
     write_raw(atlas(heights), "height.png")
-    print("Generated native PBR atlas set: 12 materials, 512x384 RGBA.")
+    print("Generated native PBR atlas set: 12 materials, 512x512 RGBA.")
 
 if __name__ == "__main__":
     main()
