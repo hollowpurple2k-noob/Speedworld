@@ -15,7 +15,7 @@ The current native build includes:
 - **Metro City layout** — a generated six-by-six urban grid with 209 building sites and 56 accessible open-front structures.
 - **World locations** — roadside vegetation and rocks, garages/repair outposts, landmark towers, and an airport runway/taxiway/apron/hangar/tower area.
 - **Driving and collision foundation** — throttle, brake, steering, surface-dependent grip, rolling/drag response, wheel rotation and basic collisions against the generated buildings, outposts, trees and rocks.
-- **Original v12 cars** — the build pipeline extracts the original embedded GT, Landy, Toyo and Tristar body/wheel geometry from `index.html`, packages them as Android assets, and exposes a touch selector for the four models.
+- **Vehicle roster** — the build pipeline extracts the original embedded GT, Landy, Toyo and Tristar body/wheel geometry from `index.html`, plus a CC0 realistic modern sedan with a 19,326-triangle mesh and embedded base-colour, normal and metallic-roughness textures. The external sedan's four wheel islands are separated for tyre rotation and front steering. A five-car touch selector exposes all models.
 - **Mobile rendering** — native GLES2 geometry, generated texture atlas, directional lighting, distance/height fog approximation and a half-resolution bloom pass.
 - **Time-of-day foundation** — a continuous game clock that changes the sky illumination.
 
@@ -25,6 +25,12 @@ The current native build includes:
 - Hold the lower-right area to accelerate.
 - Hold the upper-right area to brake.
 - Touch the left half of the screen to steer.
+
+### External vehicle asset provenance
+
+The additional realistic modern sedan is the free **Realistic Modern Car** GLB from Mint, released under CC0 1.0 Universal. The source model is documented as 19,326 triangles with three embedded textures and separate wheel islands. The Android workflow downloads the public CC0 file, extracts the mesh and PBR maps, and converts the result into the native SWM1 asset format.
+
+Source: https://mint.gg/free-3d-models/realistic-modern-car
 
 ## Native PBR and water rendering
 
@@ -55,7 +61,7 @@ This is an **open-world alpha**, not full v12 feature parity and not yet an AAA 
 - Original audio engine, detailed effects, particles and skid-mark systems.
 - Full city/interior gameplay and complete collision/interaction behaviour.
 
-The first native cars currently share a common driving model. Their original meshes are real source geometry, but original image textures/material maps and the complete handling models still need to be ported.
+The native cars currently share a common driving model. The four v12 models retain their original geometry; the additional modern sedan uses a separate CC0 GLB asset. Its source provides one static mesh with separate wheel islands; the native importer separates the wheel islands for rotation and steering. The sedan's original PBR maps are preserved in the generated material atlas.
 
 ## Project structure
 
