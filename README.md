@@ -26,6 +26,22 @@ The current native build includes:
 - Hold the upper-right area to brake.
 - Touch the left half of the screen to steer.
 
+## Native PBR and water rendering
+
+The Android renderer now builds a 12-material PBR atlas from the generated surface sheet and the original v12 vehicle paint palette. The build pipeline emits:
+
+- Albedo/base-colour atlas.
+- Tangent-space normal atlas derived from multi-scale height detail.
+- Packed AO / roughness / metallic (ORM) atlas.
+- Height atlas used for low-cost parallax relief.
+- Material families for asphalt, grass, timber, foliage, automotive paint, glass, concrete, exposed rock, brick, roof shingles, dirt/gravel and metallic trim.
+
+The GLES2 fragment shader uses a mobile-friendly Cook-Torrance / GGX lighting approximation, Fresnel response, automotive clearcoat, glass reflections, dynamic time-of-day sunlight, height fog with directional scattering, and the existing emissive bloom pipeline. Terrain vertices carry an alpha mask that blends grass/soil into exposed rock using slope, elevation and noise. The native scene also includes a lake basin with animated surface normals, Fresnel reflection and screen-space colour refraction.
+
+Vehicle bodies and wheels still come from the original v12 mesh assets. The native build adds lamps, grille, splitters, diffuser, mirrors, trim and brake hardware, with automotive paint clearcoat and glass response. The original car texture is a colour palette, not a photographic paint texture; paint appearance is therefore driven mainly by PBR parameters and per-vehicle colours.
+
+These are mobile-oriented approximations, not a desktop deferred renderer: there is no full shadow-map cascade, ray-traced reflection, path tracing, full volumetric cloud/sun shafts, or physically based multi-bounce GI. Normal and height maps are derived from the available source textures; they are not artist-authored scans for every individual asset. The vehicle meshes are the original v12 models with additional native details, not newly licensed photogrammetry-grade models.
+
 ## Still to port
 
 This is an **open-world alpha**, not full v12 feature parity and not yet an AAA release. The following substantial original systems are not yet implemented in the native build:
