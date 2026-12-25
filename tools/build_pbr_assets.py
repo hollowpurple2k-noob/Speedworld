@@ -127,12 +127,13 @@ def main():
         generated[0], generated[2], generated[7], foliage,
         car, glass, generated[4], rock
     ]
-    bases.extend([generated[5], generated[6], generated[1], generated[3]])
+    metal = Image.blend(generated[4],Image.new("RGB",(TILE,TILE),(150,160,172)),0.48)
+    bases.extend([generated[5], generated[6], generated[1], metal])
     specs = [
         (0.92,0.00,2.0), (0.96,0.00,3.2), (0.78,0.00,2.3),
         (0.94,0.00,2.6), (0.22,0.72,0.0), (0.10,0.04,0.0),
         (0.82,0.02,1.7), (0.88,0.00,2.4), (0.86,0.00,2.6),
-        (0.72,0.00,1.8), (0.96,0.00,3.0), (0.88,0.00,2.1)
+        (0.72,0.00,1.8), (0.96,0.00,3.0), (0.28,0.82,0.9)
     ]
     normals, orms, heights = [], [], []
     for i,(rough,metal,strength) in enumerate(specs):
