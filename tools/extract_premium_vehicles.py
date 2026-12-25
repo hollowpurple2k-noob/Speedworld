@@ -186,18 +186,16 @@ def convert_mesh(doc,binary,slug,target):
         raise ValueError(f"{slug}: wheel node extraction incomplete")
     radii=[]
     for i,w in enumerate(wheels):
-        radius=max(math.sqrt(struct.unpack_from("<14f",w[j:j+VERTEX.size])[1]**2+
-                              struct.unpack_from("<14f",w[j:j+VERTEX.size])[2]**2)
-                   for j in range(0,len(w),VERTEX.size))
+        radius=max(math.sqrt(v[1]*v[1]+v[2]*v[2]) for v in (VERTEX.unpack(item) for item in w))
         radii.append(radius)
     target.parent.mkdir(parents=True,exist_ok=True)
     with target.open("wb") as f:
-        f.write(b"SWM1"); f.write(struct.pack("<II",len(body)//VERTEX.size,4))
+        f.write(b"SWM1"); f.write(struct.pack("<II",len(body),4))
         for item in body:f.write(item)
         for i,w in enumerate(wheels):
-            f.write(struct.pack("<4fI",*centres[i],radii[i],len(w)//VERTEX.size))
+            f.write(struct.pack("<4fI",*centres[i],radii[i],len(w)))
             for item in w:f.write(item)
-    print(f"MODEL {slug}: body={len(body)//VERTEX.size:,} vertices, wheels={[len(w)//VERTEX.size for w in wheels]}, bytes={target.stat().st_size:,}")
+    print(f"MODEL {slug}: body={len(body):,} vertices, wheels={[len(w) for w in wheels]}, bytes={target.stat().st_size:,}")
     return centres,radii
 
 def main():
