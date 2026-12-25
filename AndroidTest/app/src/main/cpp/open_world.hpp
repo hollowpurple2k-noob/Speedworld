@@ -75,8 +75,8 @@ inline RoadHit nearestRoad(float x,float z) {
     }
     return best;
 }
-inline float cityBaseHeight() { return std::max(8.0f,rawHeight(CITY_X,CITY_Z)); }
-inline float airportBaseHeight() { return std::max(8.0f,rawHeight(AIRPORT_X,AIRPORT_Z)); }
+inline float cityBaseHeight() { static const float h=std::max(8.0f,rawHeight(CITY_X,CITY_Z)); return h; }
+inline float airportBaseHeight() { static const float h=std::max(8.0f,rawHeight(AIRPORT_X,AIRPORT_Z)); return h; }
 inline float height(float x,float z) {
     float b=rawHeight(x,z);
     const RoadHit r=nearestRoad(x,z);
@@ -142,41 +142,34 @@ inline void quadUV(std::vector<Vertex>& out,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 n,
 
 inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
     const float x0=ci*CHUNK,z0=cj*CHUNK,step=CHUNK/GRID;
+    // Pre-sample a 4 m lattice. Each terrain vertex then gets a central-difference
+    // normal without repeatedly evaluating the multi-octave height field.
+    constexpr int SIDE=GRID*2+3;
+    std::vector<float> heights(static_cast<size_t>(SIDE*SIDE));
+    for(int j=0;j<SIDE;++j) for(int i=0;i<SIDE;++i)
+        heights[static_cast<size_t>(j*SIDE+i)]=height(x0+(i-1)*4.0f,z0+(j-1)*4.0f);
+    auto emit=[&](int ix,int iz) {
+        const float x=x0+(ix-1)*4.0f,z=z0+(iz-1)*4.0f;
+        const float h=heights[static_cast<size_t>(iz*SIDE+ix)];
+        const float hl=heights[static_cast<size_t>(iz*SIDE+ix-1)];
+        const float hr=heights[static_cast<size_t>(iz*SIDE+ix+1)];
+        const float hd=heights[static_cast<size_t>((iz-1)*SIDE+ix)];
+        const float hu=heights[static_cast<size_t>((iz+1)*SIDE+ix)];
+        const Vec3 n=normalise({hl-hr,8.0f,hd-hu});
+        const int bi=biome(x,z,h);
+        const float tint=0.88f+0.24f*noise(x/9.0f,z/9.0f);
+        float r=palette[bi][0]*tint,g=palette[bi][1]*tint,b=palette[bi][2]*tint;
+        if(bi==5) { const float snow=smooth(170.0f,230.0f,h);r=g=b=0.45f+0.5f*snow; }
+        if(h<1.5f) {r=0.60f;g=0.55f;b=0.40f;}
+        if(n.y<0.80f) r=g=b=0.50f;
+        const float mat=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
+        vertex(out,{x,h,z},n,x/9.0f,z/9.0f,mat,r,g,b);
+    };
     for(int j=0;j<GRID;++j) for(int i=0;i<GRID;++i) {
-        const float x=x0+i*step,z=z0+j*step;
-        Vec3 p[4]={{x,height(x,z),z},{x+step,height(x+step,z),z},
-                   {x,height(x,z+step),z+step},{x+step,height(x+step,z+step),z+step}};
-        for(int q=0;q<4;++q) {
-            const float px=p[q].x,pz=p[q].z,ph=p[q].y;
-            const float hl=height(px-4.0f,pz),hr=height(px+4.0f,pz);
-            const float hd=height(px,pz-4.0f),hu=height(px,pz+4.0f);
-            const Vec3 n=normalise({hl-hr,8.0f,hd-hu});
-            const int bi=biome(px,pz,ph);
-            float noiseTint=0.88f+0.24f*noise(px/9.0f,pz/9.0f);
-            float r=palette[bi][0]*noiseTint,g=palette[bi][1]*noiseTint,b=palette[bi][2]*noiseTint;
-            if(bi==5) { const float s=smooth(170.0f,230.0f,ph); r=g=b=0.45f+0.5f*s; }
-            if(ph<1.5f) { r=0.60f;g=0.55f;b=0.40f; }
-            if(n.y<0.80f) r=g=b=0.50f;
-            const float m=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
-            // Store per-corner colours in a compact temporary array below.
-            (void)m;(void)r;(void)g;(void)b;
-        }
-        auto emit=[&](int id,float u,float v) {
-            const Vec3 q=p[id];
-            const Vec3 n=normalise({height(q.x-4,q.z)-height(q.x+4,q.z),8.0f,
-                                    height(q.x,q.z-4)-height(q.x,q.z+4)});
-            const int bi=biome(q.x,q.z,q.y);
-            const float tint=0.88f+0.24f*noise(q.x/9.0f,q.z/9.0f);
-            float r=palette[bi][0]*tint,g=palette[bi][1]*tint,b=palette[bi][2]*tint;
-            if(bi==5) { const float s=smooth(170.0f,230.0f,q.y);r=g=b=0.45f+0.5f*s; }
-            if(q.y<1.5f) {r=0.60f;g=0.55f;b=0.40f;}
-            if(n.y<0.80f) r=g=b=0.50f;
-            const float m=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
-            vertex(out,q,n,q.x/9.0f,q.z/9.0f,m,r,g,b);
-        };
+        const int x=1+i*2,z=1+j*2;
         // Up-facing winding.
-        emit(0,x/9.0f,z/9.0f);emit(2,x/9.0f,(z+step)/9.0f);emit(1,(x+step)/9.0f,z/9.0f);
-        emit(1,(x+step)/9.0f,z/9.0f);emit(2,x/9.0f,(z+step)/9.0f);emit(3,(x+step)/9.0f,(z+step)/9.0f);
+        emit(x,z);emit(x,z+2);emit(x+2,z);
+        emit(x+2,z);emit(x,z+2);emit(x+2,z+2);
     }
 }
 
@@ -263,8 +256,8 @@ inline void cityChunk(std::vector<Vertex>& out,int ci,int cj) {
             const float x=blockX+ox,z=blockZ+oz;
             const int buildingId=idx++;
             if(x<x0-22||x>x0+CHUNK+22||z<z0-22||z>z0+CHUNK+22) continue;
-            const bool accessible=(static_cast<int>(std::floor((buildingId+1)*56.0f/209.0f))!=
-                                   static_cast<int>(std::floor(buildingId*56.0f/209.0f)));
+            bool accessible=false;
+            for(int a=0;a<56;++a) if(static_cast<int>(std::floor(a*209.0f/56.0f))==buildingId) { accessible=true; break; }
             const bool central=std::hypot(x-CITY_X,z-CITY_Z)<260.0f;
             const float w=18.0f+rnd(seed)*14.0f,d=18.0f+rnd(seed)*14.0f;
             const float h=accessible?(9.0f+rnd(seed)*16.0f):(central?(45.0f+rnd(seed)*95.0f):(12.0f+rnd(seed)*48.0f));
