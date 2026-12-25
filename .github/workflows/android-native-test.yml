@@ -57,6 +57,10 @@ jobs:
           APK="AndroidTest/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           file "$APK"
+          unzip -p "$APK" lib/arm64-v8a/libspeedworld.so > /tmp/libspeedworld.so
+          readelf -Ws /tmp/libspeedworld.so | grep -q "ANativeActivity_onCreate"
+          readelf -Ws /tmp/libspeedworld.so | grep -q "android_main"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK"
 
       - name: Upload installable APK
