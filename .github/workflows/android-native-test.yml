@@ -28,6 +28,16 @@ jobs:
           python3 -m venv /tmp/speedworld-assets
           /tmp/speedworld-assets/bin/pip install Pillow
 
+      - name: Download CC0 realistic modern-car model
+        run: |
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922" \
+            -o tools/realistic_modern_car.glb
+          test -s tools/realistic_modern_car.glb
+
+      - name: Convert realistic CC0 vehicle and extract its PBR textures
+        run: /tmp/speedworld-assets/bin/python tools/extract_cc0_vehicle.py
+
       - name: Extract original v12 vehicle meshes
         run: python3 tools/extract_vehicle_assets.py
 
