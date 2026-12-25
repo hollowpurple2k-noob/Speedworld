@@ -125,7 +125,7 @@ def main():
     wheel_groups.sort(key=lambda g:(-((g["bounds"][4]+g["bounds"][5])*0.5),
                                     (g["bounds"][0]+g["bounds"][1])*0.5))
     body_groups=[g for g in groups if id(g) not in wheel_ids]
-    def make_vertex(index,material=4,relative=None):
+    def make_vertex(index,material=12,relative=None):
         p=positions[index];n=normals[index];uv=uvs[index]
         if relative is not None:p=(p[0]-relative[0],p[1]-relative[1],p[2]-relative[2])
         return VERTEX.pack(p[0]*SCALE,p[1]*SCALE,p[2]*SCALE,
