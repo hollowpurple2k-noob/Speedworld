@@ -1,2 +1,24 @@
+# Unreal Engine generated files
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+.idea/
+.vscode/
+*.sln
+*.suo
+*.VC.db
+*.VC.opendb
+*.xcodeproj/
+*.xcworkspace/
+
+# Packaged builds
+Build/
+Releases/
+AndroidFileServer/
+
+# OS files
 .DS_Store
 Thumbs.db
+desktop.ini
