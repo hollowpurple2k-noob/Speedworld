@@ -2,6 +2,8 @@ plugins {
     id "com.android.application"
 }
 
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
 android {
     namespace "com.speedworld.nativeandroid"
     compileSdk 35
@@ -11,8 +13,8 @@ android {
         applicationId "com.speedworld.game"
         minSdk 26
         targetSdk 35
-        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-        versionName "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionCode buildNumber
+        versionName "0.1.${buildNumber}"
 
         ndk {
             abiFilters "arm64-v8a"
