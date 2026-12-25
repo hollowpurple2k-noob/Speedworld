@@ -453,15 +453,15 @@ GLuint createProgram() {
         "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUV;\n"
         "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\n"
         "uniform mat4 uProjection; uniform mat4 uView;\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
         "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\n"
-        " vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\n"
+        " vWorldPosition=aPosition; vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\n"
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
         "precision mediump float; uniform sampler2D uAtlas; uniform float uTime;\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec2 vUV;\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
         "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
@@ -475,8 +475,15 @@ GLuint createProgram() {
         " float spec=pow(max(dot(N,H),0.0),mix(18.0,72.0,step(3.5,vMaterial)))*0.28;\n"
         " vec3 lit=tex.rgb*(0.34+0.78*diff)+vec3(spec);\n"
         " lit+=tex.rgb*vEmission;\n"
-        " float dist=length(vViewPosition); float fog=smoothstep(38.0,118.0,dist);\n"
-        " vec3 fogColor=vec3(0.66,0.75,0.79); lit=mix(lit,fogColor,fog);\n"
+        " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\n"
+        " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25;\n"
+        " float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\n"
+        " float density=0.0045+0.0105*exp(-sampleHeight*0.16);\n"
+        " float noise=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i));\n"
+        " opticalDepth+=density*stepLength*noise; }\n"
+        " float fog=1.0-exp(-opticalDepth); float phase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),6.0);\n"
+        " vec3 fogColor=vec3(0.61,0.72,0.77)+vec3(0.10,0.075,0.045)*phase;\n"
+        " lit=mix(lit,fogColor,clamp(fog,0.0,0.92));\n"
         " gl_FragColor=vec4(lit,tex.a); }\n";
 
     const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
