@@ -484,7 +484,7 @@ bool loadRawMaterialTexture(AAssetManager* manager,const char* path,GLuint& text
     if(!manager) return false;
     AAsset* asset=AAssetManager_open(manager,path,AASSET_MODE_BUFFER);
     if(!asset) { LOGE("PBR texture missing: %s",path); return false; }
-    constexpr size_t expected=512u*256u*4u;
+    constexpr size_t expected=512u*384u*4u;
     const off_t length=AAsset_getLength(asset);
     if(length!=static_cast<off_t>(expected)) {
         LOGE("PBR texture has wrong size: %s (%lld)",path,static_cast<long long>(length));
@@ -496,7 +496,7 @@ bool loadRawMaterialTexture(AAssetManager* manager,const char* path,GLuint& text
     if(read!=static_cast<int>(expected)) { LOGE("PBR texture read failed: %s",path); return false; }
     glGenTextures(1,&texture);
     glBindTexture(GL_TEXTURE_2D,texture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,512,256,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,512,384,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
@@ -559,10 +559,10 @@ GLuint createProgram() {
         "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
         "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
-        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,2.0);\n"
+        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,3.0);\n"
         " float isTerrain=1.0-step(0.01,abs(vMaterial-1.0)); float terrainMask=clamp(vColor.a,0.0,1.0)*isTerrain;\n"
-        " vec2 rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,2.0); float h0=texture2D(uHeightAtlas,uv).r;\n"
-        " if(vMaterial<4.0 || vMaterial>5.5){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,2.0); rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,2.0); }\n"
+        " vec2 rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,3.0); float h0=texture2D(uHeightAtlas,uv).r;\n"
+        " if(vMaterial<4.0 || vMaterial>5.5){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,3.0); rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,3.0); }\n"
         " vec4 baseTex=texture2D(uAtlas,uv); vec4 rockTex=texture2D(uAtlas,rockUV); vec3 texColour=mix(baseTex.rgb,rockTex.rgb,terrainMask)*vColor.rgb;\n"
         " vec3 orm=mix(texture2D(uOrmAtlas,uv).rgb,texture2D(uOrmAtlas,rockUV).rgb,terrainMask);\n"
         " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\n"
