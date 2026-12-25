@@ -872,8 +872,8 @@ void drawOverlay(GameState& game) {
     const float bar=-0.92f+0.62f*std::clamp(game.speed*3.6f/290.0f,0.0f,1.0f);
     addOverlayRect(ui,-0.95f,0.84f,0.70f,0.94f,0.025f,0.04f,0.055f,0.72f);
     // Four small selector tabs correspond to the original v12 car models.
-    for(int i=0;i<4;++i) {
-        const float x0=-0.16f+i*0.085f;
+    for(int i=0;i<5;++i) {
+        const float x0=-0.20f+i*0.082f;
         const bool active=i==game.selectedVehicle;
         addOverlayRect(ui,x0,0.945f,x0+0.068f,0.978f,
                        active?0.10f:0.15f,active?0.82f:0.20f,active?0.96f:0.26f,
@@ -1054,8 +1054,8 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
         const float xr=AMotionEvent_getX(event,0)/static_cast<float>(std::max(1,game->width));
         const float yr=AMotionEvent_getY(event,0)/static_cast<float>(std::max(1,game->height));
         if(yr<0.18f&&xr>0.35f&&xr<0.65f) {
-            for(int step=1;step<=4;++step) {
-                const int candidate=(game->selectedVehicle+step)%4;
+            for(int step=1;step<=5;++step) {
+                const int candidate=(game->selectedVehicle+step)%5;
                 if(game->originalVehicles[static_cast<size_t>(candidate)].loaded) {
                     game->selectedVehicle=candidate;
                     break;
@@ -1063,7 +1063,7 @@ int32_t handleInput(android_app* app,AInputEvent* event) {
             }
             game->vehicleSelectTouch=true;
             game->steering=0.0f;game->throttle=false;game->brake=false;
-            LOGI("Selected original v12 vehicle index %d",game->selectedVehicle);
+            LOGI("Selected vehicle index %d",game->selectedVehicle);
             return 1;
         }
     }
