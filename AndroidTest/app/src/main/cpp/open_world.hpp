@@ -176,8 +176,14 @@ inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
         if(bi==5) { const float snow=smooth(170.0f,230.0f,h);r=g=b=0.45f+0.5f*snow; }
         if(h<1.5f) {r=0.60f;g=0.55f;b=0.40f;}
         if(n.y<0.80f) r=g=b=0.50f;
-        const float mat=(bi==3||bi==4||bi==5||bi==8||bi==9)?7.0f:1.0f;
-        vertex(out,{x,h,z},n,x/9.0f,z/9.0f,mat,r,g,b);
+        // Alpha carries the terrain layer mask: grass/soil below, exposed rock
+        // on steep slopes and high elevations. The shader blends both PBR layers.
+        const float slopeRock=smooth(0.88f,0.58f,n.y);
+        const float altitudeRock=smooth(105.0f,205.0f,h);
+        const float biomeRock=(bi==3||bi==4||bi==5||bi==8)?0.42f:0.0f;
+        const float rockMask=clamp01(std::max(slopeRock,altitudeRock)+biomeRock
+                                     +0.10f*(noise(x/13.0f,z/13.0f)-0.5f));
+        vertex(out,{x,h,z},n,x/9.0f,z/9.0f,1.0f,r,g,b,rockMask);
     };
     for(int j=0;j<GRID;++j) for(int i=0;i<GRID;++i) {
         const int x=1+i*2,z=1+j*2;
