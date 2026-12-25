@@ -56,6 +56,18 @@ Mat4 multiply(const Mat4& a, const Mat4& b) {
     return r;
 }
 
+Mat4 translationMatrix(float x,float y,float z) {
+    Mat4 r=identityMatrix(); r.m[12]=x; r.m[13]=y; r.m[14]=z; return r;
+}
+Mat4 rotationYMatrix(float angle) {
+    Mat4 r=identityMatrix(); const float c=std::cos(angle),s=std::sin(angle);
+    r.m[0]=c; r.m[2]=-s; r.m[8]=s; r.m[10]=c; return r;
+}
+Mat4 rotationXMatrix(float angle) {
+    Mat4 r=identityMatrix(); const float c=std::cos(angle),s=std::sin(angle);
+    r.m[5]=c; r.m[6]=s; r.m[9]=-s; r.m[10]=c; return r;
+}
+
 Mat4 perspective(float fovDegrees, float aspect, float nearPlane, float farPlane) {
     Mat4 r{};
     const float f = 1.0f/std::tan(fovDegrees*PI/360.0f);
@@ -534,6 +546,140 @@ bool loadPbrMaterialAtlases(GameState& game,AAssetManager* manager) {
     game.atlas=albedo; game.normalAtlas=normal; game.ormAtlas=orm; game.heightAtlas=height;
     LOGI("Loaded PBR atlas set: albedo + tangent normals + AO/roughness/metalness + height");
     return true;
+}
+
+bool loadRawVehicleAtlas(AAssetManager* manager,const char* path,GLuint& texture) {
+    if(!manager) return false;
+    constexpr int W=1024,H=2048;
+    constexpr size_t expected=static_cast<size_t>(W)*H*4;
+    AAsset* asset=AAssetManager_open(manager,path,AASSET_MODE_BUFFER);
+    if(!asset) { LOGE("Premium vehicle atlas missing: %s",path); return false; }
+    if(AAsset_getLength(asset)!=static_cast<off_t>(expected)) {
+        LOGE("Premium vehicle atlas has invalid dimensions: %s",path);
+        AAsset_close(asset); return false;
+    }
+    std::vector<uint8_t> pixels(expected);
+    const int read=AAsset_read(asset,pixels.data(),expected);
+    AAsset_close(asset);
+    if(read!=static_cast<int>(expected)) return false;
+    glGenTextures(1,&texture); glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,W,H,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,0);
+    return glGetError()==GL_NO_ERROR;
+}
+
+void releasePremiumVehicleGpu(GameState& game) {
+    if(game.premiumBodyVbo) glDeleteBuffers(1,&game.premiumBodyVbo);
+    for(auto& b:game.premiumWheelVbos) if(b) glDeleteBuffers(1,&b);
+    GLuint textures[]={game.premiumAlbedoAtlas,game.premiumNormalAtlas,game.premiumOrmAtlas};
+    glDeleteTextures(3,textures);
+    game.premiumBodyVbo=0; game.premiumWheelVbos.fill(0);
+    game.premiumAlbedoAtlas=game.premiumNormalAtlas=game.premiumOrmAtlas=0;
+    game.premiumBodyVertexCount=0; game.premiumWheelVertexCounts.fill(0);
+    game.premiumVehicle=NativeVehicleMesh{};
+}
+
+bool activatePremiumVehicle(GameState& game,int index) {
+    releasePremiumVehicleGpu(game);
+    if(!sw::loadPremiumVehicle(game,game.assetManager,index)) return false;
+    glGenBuffers(1,&game.premiumBodyVbo);
+    glBindBuffer(GL_ARRAY_BUFFER,game.premiumBodyVbo);
+    glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(game.premiumVehicle.body.size()*sizeof(Vertex)),
+                 game.premiumVehicle.body.data(),GL_STATIC_DRAW);
+    game.premiumBodyVertexCount=game.premiumVehicle.body.size();
+    for(size_t i=0;i<4;++i) {
+        glGenBuffers(1,&game.premiumWheelVbos[i]);
+        glBindBuffer(GL_ARRAY_BUFFER,game.premiumWheelVbos[i]);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(game.premiumVehicle.wheels[i].size()*sizeof(Vertex)),
+                     game.premiumVehicle.wheels[i].data(),GL_STATIC_DRAW);
+        game.premiumWheelVertexCounts[i]=game.premiumVehicle.wheels[i].size();
+    }
+    game.premiumVehicleYOffset=0.0f;
+    for(size_t i=0;i<4;++i)
+        game.premiumVehicleYOffset=std::max(game.premiumVehicleYOffset,
+            game.premiumVehicle.wheelRadii[i]-game.premiumVehicle.wheelCentres[i].y);
+    game.premiumVehicle.body.clear(); game.premiumVehicle.body.shrink_to_fit();
+    for(auto& wheel:game.premiumVehicle.wheels){wheel.clear();wheel.shrink_to_fit();}
+    char base[160]{},normal[160]{},orm[160]{};
+    const char* slug=sw::premiumVehicleSlug(index);
+    std::snprintf(base,sizeof(base),"materials/vehicles/%s_albedo.rgba",slug);
+    std::snprintf(normal,sizeof(normal),"materials/vehicles/%s_normal.rgba",slug);
+    std::snprintf(orm,sizeof(orm),"materials/vehicles/%s_orm.rgba",slug);
+    const bool textures=loadRawVehicleAtlas(game.assetManager,base,game.premiumAlbedoAtlas)
+        &&loadRawVehicleAtlas(game.assetManager,normal,game.premiumNormalAtlas)
+        &&loadRawVehicleAtlas(game.assetManager,orm,game.premiumOrmAtlas);
+    if(!textures) {
+        releasePremiumVehicleGpu(game);
+        LOGE("Premium vehicle texture load failed: %s",slug);
+        return false;
+    }
+    game.selectedVehicle=index;
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    LOGI("Activated %s: %zu body vertices, 4 wheel meshes, separate 128px PBR material tiles",
+         slug,game.premiumBodyVertexCount);
+    return true;
+}
+
+void drawPremiumBuffer(GameState& game,GLuint buffer,size_t count,const Mat4& model,
+                       const Mat4& projection,const Mat4& view) {
+    if(!buffer||!count) return;
+    glUseProgram(game.program);
+    glUniformMatrix4fv(game.locProjection,1,GL_FALSE,projection.m);
+    glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
+    glUniformMatrix4fv(game.locModel,1,GL_FALSE,model.m);
+    glUniform1f(game.locVehicleMode,1.0f);
+    glUniform1f(game.locTime,game.timeSeconds);
+    const float sunAngle=(game.timeOfDay-6.0f)*PI/12.0f;
+    const Vec3 sunWorld=normalise({std::cos(sunAngle),std::max(0.08f,std::sin(sunAngle)),0.32f});
+    const Vec3 sunView=normalise({view.m[0]*sunWorld.x+view.m[4]*sunWorld.y+view.m[8]*sunWorld.z,
+                                  view.m[1]*sunWorld.x+view.m[5]*sunWorld.y+view.m[9]*sunWorld.z,
+                                  view.m[2]*sunWorld.x+view.m[6]*sunWorld.y+view.m[10]*sunWorld.z});
+    const float daylight=0.48f+0.52f*std::max(0.0f,std::sin(sunAngle));
+    glUniform3f(game.locSunDirection,sunView.x,sunView.y,sunView.z);
+    glUniform3f(game.locSunColour,1.0f,0.76f+0.21f*daylight,0.56f+0.37f*daylight);
+    glUniform1i(game.locTexture,0); glUniform1i(game.locNormalTexture,1);
+    glUniform1i(game.locOrmTexture,2); glUniform1i(game.locHeightTexture,3);
+    glUniform1i(game.locSceneTexture,4);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,game.premiumAlbedoAtlas);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D,game.premiumNormalAtlas);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D,game.premiumOrmAtlas);
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D,game.heightAtlas);
+    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D,game.waterSceneTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindBuffer(GL_ARRAY_BUFFER,buffer);
+    const GLsizei stride=static_cast<GLsizei>(sizeof(Vertex));
+    for(GLuint i=0;i<6;++i) glEnableVertexAttribArray(i);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,px)));
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,nx)));
+    glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,u)));
+    glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,material)));
+    glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,cr)));
+    glVertexAttribPointer(5,1,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(offsetof(Vertex,emission)));
+    glEnable(GL_DEPTH_TEST);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(count));
+    for(GLuint i=0;i<6;++i) glDisableVertexAttribArray(i);
+}
+
+void drawPremiumVehicle(GameState& game,const Mat4& projection,const Mat4& view,float ground) {
+    if(!game.premiumBodyVbo) return;
+    const Mat4 root=multiply(translationMatrix(game.worldX,ground+game.premiumVehicleYOffset,game.worldZ),
+                             rotationYMatrix(PI+game.yaw));
+    drawPremiumBuffer(game,game.premiumBodyVbo,game.premiumBodyVertexCount,root,projection,view);
+    for(size_t i=0;i<4;++i) {
+        const Vec3 centre=game.premiumVehicle.wheelCentres[i];
+        const Mat4 pivot=translationMatrix(centre.x,centre.y,centre.z);
+        const bool front=i<2;
+        const Mat4 steer=rotationYMatrix(front?game.steering*0.48f:0.0f);
+        const Mat4 spin=rotationXMatrix(game.wheelRotation);
+        const Mat4 wheel=multiply(root,multiply(pivot,multiply(steer,spin)));
+        drawPremiumBuffer(game,game.premiumWheelVbos[i],game.premiumWheelVertexCounts[i],
+                          wheel,projection,view);
+    }
 }
 
 GLuint compileShader(GLenum type,const char* source) {
