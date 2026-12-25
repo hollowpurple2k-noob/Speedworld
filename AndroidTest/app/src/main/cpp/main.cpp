@@ -171,7 +171,7 @@ struct GameState {
     float velocityX = 0.0f, velocityZ = 0.0f;
     float currentElevation = 0.0f, timeOfDay = 9.0f;
     int currentBiome = 1;
-    std::array<NativeVehicleMesh,4> originalVehicles;
+    std::array<NativeVehicleMesh,5> originalVehicles;
     int selectedVehicle = 0;
     float wheelRotation = 0.0f;
     std::chrono::steady_clock::time_point previousFrame;
