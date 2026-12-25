@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HTML = ROOT / "index.html"
 OUT = ROOT / "AndroidTest/app/src/main/assets/materials"
 TILE = 128
-COLS, ROWS = 4, 3
+COLS, ROWS = 4, 4
 
 def load_assets():
     text = HTML.read_text(encoding="utf-8")
