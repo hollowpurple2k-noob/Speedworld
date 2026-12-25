@@ -546,35 +546,35 @@ GLuint createProgram() {
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
-        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform float uTime;\\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
-        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\\n"
-        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\\n"
-        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,2.0);\\n"
-        " float h0=texture2D(uHeightAtlas,uv).r;\\n"
-        " if(vMaterial<4.0 || vMaterial>5.5){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,2.0); }\\n"
-        " vec4 tex=texture2D(uAtlas,uv)*vColor; vec3 orm=texture2D(uOrmAtlas,uv).rgb;\\n"
-        " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\\n"
-        " vec3 N0=normalize(vNormal); vec3 up=abs(N0.y)<0.94?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\\n"
-        " vec3 T=normalize(cross(up,N0)); vec3 B=normalize(cross(N0,T));\\n"
-        " vec3 mapN=texture2D(uNormalAtlas,uv).xyz*2.0-1.0; vec3 N=normalize(mat3(T,B,N0)*mapN);\\n"
-        " vec3 L=normalize(vec3(-0.35,0.78,0.52)); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\\n"
-        " float NoL=max(dot(N,L),0.0); float NoV=max(dot(N,V),0.001); float NoH=max(dot(N,H),0.0); float VoH=max(dot(V,H),0.0);\\n"
-        " float a=roughness*roughness; float a2=a*a; float d=NoH*NoH*(a2-1.0)+1.0;\\n"
-        " float D=a2/max(0.001,3.14159265*d*d); float k=(roughness+1.0); k=k*k*0.125;\\n"
-        " float Gv=NoV/(NoV*(1.0-k)+k); float Gl=NoL/(NoL*(1.0-k)+k);\\n"
-        " vec3 F0=mix(vec3(0.04),tex.rgb,metallic); vec3 F=F0+(1.0-F0)*pow(1.0-VoH,5.0);\\n"
-        " vec3 specular=(D*Gv*Gl*F)/max(0.001,4.0*NoV*max(NoL,0.001));\\n"
-        " vec3 diffuse=(1.0-F)*(1.0-metallic)*tex.rgb/3.14159265;\\n"
-        " vec3 sunColour=vec3(1.0,0.96,0.88); vec3 ambient=tex.rgb*(0.17+0.13*max(N.y,0.0))*ao;\\n"
-        " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=tex.rgb*vEmission;\\n"
-        " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\\n"
-        " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25; float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\\n"
-        " float density=0.0035+0.0115*exp(-sampleHeight*0.16); float n=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i)); opticalDepth+=density*stepLength*n; }\\n"
-        " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),7.0);\\n"
-        " vec3 fogColour=vec3(0.61,0.72,0.77)+vec3(0.13,0.095,0.055)*sunPhase; lit=mix(lit,fogColour,clamp(fog,0.0,0.90));\\n"
-        " gl_FragColor=vec4(lit,tex.a); }\\n";
+        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform float uTime;\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
+        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
+        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,2.0);\n"
+        " float h0=texture2D(uHeightAtlas,uv).r;\n"
+        " if(vMaterial<4.0 || vMaterial>5.5){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,2.0); }\n"
+        " vec4 tex=texture2D(uAtlas,uv)*vColor; vec3 orm=texture2D(uOrmAtlas,uv).rgb;\n"
+        " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\n"
+        " vec3 N0=normalize(vNormal); vec3 up=abs(N0.y)<0.94?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\n"
+        " vec3 T=normalize(cross(up,N0)); vec3 B=normalize(cross(N0,T));\n"
+        " vec3 mapN=texture2D(uNormalAtlas,uv).xyz*2.0-1.0; vec3 N=normalize(mat3(T,B,N0)*mapN);\n"
+        " vec3 L=normalize(vec3(-0.35,0.78,0.52)); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
+        " float NoL=max(dot(N,L),0.0); float NoV=max(dot(N,V),0.001); float NoH=max(dot(N,H),0.0); float VoH=max(dot(V,H),0.0);\n"
+        " float a=roughness*roughness; float a2=a*a; float d=NoH*NoH*(a2-1.0)+1.0;\n"
+        " float D=a2/max(0.001,3.14159265*d*d); float k=(roughness+1.0); k=k*k*0.125;\n"
+        " float Gv=NoV/(NoV*(1.0-k)+k); float Gl=NoL/(NoL*(1.0-k)+k);\n"
+        " vec3 F0=mix(vec3(0.04),tex.rgb,metallic); vec3 F=F0+(1.0-F0)*pow(1.0-VoH,5.0);\n"
+        " vec3 specular=(D*Gv*Gl*F)/max(0.001,4.0*NoV*max(NoL,0.001));\n"
+        " vec3 diffuse=(1.0-F)*(1.0-metallic)*tex.rgb/3.14159265;\n"
+        " vec3 sunColour=vec3(1.0,0.96,0.88); vec3 ambient=tex.rgb*(0.17+0.13*max(N.y,0.0))*ao;\n"
+        " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=tex.rgb*vEmission;\n"
+        " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\n"
+        " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25; float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\n"
+        " float density=0.0035+0.0115*exp(-sampleHeight*0.16); float n=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i)); opticalDepth+=density*stepLength*n; }\n"
+        " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),7.0);\n"
+        " vec3 fogColour=vec3(0.61,0.72,0.77)+vec3(0.13,0.095,0.055)*sunPhase; lit=mix(lit,fogColour,clamp(fog,0.0,0.90));\n"
+        " gl_FragColor=vec4(lit,tex.a); }\n";
 
     const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
     const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fs);
@@ -855,7 +855,7 @@ void drawOverlay(GameState& game) {
     drawVertices(game,ui,identityMatrix(),identityMatrix(),false);
 }
 
-bool initialiseDisplay(GameState& game,ANativeWindow* window) {
+bool initialiseDisplay(GameState& game,ANativeWindow* window,AAssetManager* assets) {
     game.display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if(game.display==EGL_NO_DISPLAY) { LOGE("eglGetDisplay failed");return false; }
     if(eglInitialize(game.display,nullptr,nullptr)!=EGL_TRUE) {
@@ -891,7 +891,7 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window) {
     game.locHeightTexture=glGetUniformLocation(game.program,"uHeightAtlas");
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
-    loadPbrMaterialAtlases(game,app->activity?app->activity->assetManager:nullptr);
+    loadPbrMaterialAtlases(game,assets);
     if(!createPostTargets(game)) {
         LOGE("Bloom pipeline unavailable; continuing with the forward renderer");
     }
@@ -986,7 +986,7 @@ void handleCommand(android_app* app,int32_t command) {
         case APP_CMD_INIT_WINDOW:
             if(app->window) {
                 if(game->display!=EGL_NO_DISPLAY) shutdownDisplay(*game);
-                if(initialiseDisplay(*game,app->window)) game->animating=true;
+                if(initialiseDisplay(*game,app->window,app->activity?app->activity->assetManager:nullptr)) game->animating=true;
                 else { LOGE("Renderer initialisation failed");shutdownDisplay(*game); }
             }
             break;
