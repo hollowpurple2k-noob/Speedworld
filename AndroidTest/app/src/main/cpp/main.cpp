@@ -114,6 +114,14 @@ struct GameState {
     GLuint ormAtlas = 0;
     GLuint heightAtlas = 0;
     GLuint waterSceneTexture = 0;
+    GLuint premiumAlbedoAtlas = 0, premiumNormalAtlas = 0, premiumOrmAtlas = 0;
+    GLuint premiumBodyVbo = 0;
+    std::array<GLuint,4> premiumWheelVbos{};
+    size_t premiumBodyVertexCount = 0;
+    std::array<size_t,4> premiumWheelVertexCounts{};
+    float premiumVehicleYOffset = 0.0f;
+    AAssetManager* assetManager = nullptr;
+    NativeVehicleMesh premiumVehicle;
     GLuint worldWaterVbo = 0;
     size_t worldWaterUploadedCount = 0;
     int worldWaterUploadedChunkX = 999998, worldWaterUploadedChunkZ = 999998;
@@ -139,6 +147,8 @@ struct GameState {
     GLint locEmission = -1;
     GLint locProjection = -1;
     GLint locView = -1;
+    GLint locModel = -1;
+    GLint locVehicleMode = -1;
     GLint locTime = -1;
     GLint locTexture = -1;
     GLint locNormalTexture = -1;
@@ -546,21 +556,21 @@ GLuint createProgram() {
     static const char* vs =
         "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUV;\n"
         "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\n"
-        "uniform mat4 uProjection; uniform mat4 uView;\n"
+        "uniform mat4 uProjection; uniform mat4 uView; uniform mat4 uModel; uniform float uVehicleMode;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
-        "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\n"
-        " vWorldPosition=aPosition; vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\n"
+        "void main(){ vec4 worldPos=uModel*vec4(aPosition,1.0); vec4 viewPos=uView*worldPos;\n"
+        " vWorldPosition=worldPos.xyz; vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView*uModel)*aNormal);\n"
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission; vClipPosition=uProjection*viewPos;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
         "#extension GL_OES_standard_derivatives : enable\n"
-        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform sampler2D uSceneColor; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
+        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform sampler2D uSceneColor; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime; uniform float uVehicleMode;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
         "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
-        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0)); if((vMaterial>3.5&&vMaterial<5.5)||vMaterial>11.5) localUV=clamp(vUV,vec2(0.002),vec2(0.998));\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0)); if(uVehicleMode>0.5) localUV=fract(vUV); else if((vMaterial>3.5&&vMaterial<5.5)||vMaterial>11.5) localUV=clamp(vUV,vec2(0.002),vec2(0.998));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
-        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,4.0);\n"
+        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,4.0); if(uVehicleMode>0.5){ cell=vec2(mod(vMaterial,8.0),floor(vMaterial/8.0)); uv=(cell+localUV)/vec2(8.0,16.0); }\n"
         " float isGrass=1.0-step(0.01,abs(vMaterial-1.0)); float isDirt=1.0-step(0.01,abs(vMaterial-10.0));\n"
         " float isTerrain=max(isGrass,isDirt*(1.0-step(0.999,vColor.a))); float terrainMask=clamp(vColor.a,0.0,1.0)*isTerrain;\n"
         " vec2 rockUV=(vec2(3.0,1.0)+localUV)/vec2(4.0,4.0); float h0=texture2D(uHeightAtlas,uv).r;\n"
@@ -582,8 +592,10 @@ GLuint createProgram() {
         " vec3 diffuse=(1.0-F)*(1.0-metallic)*texColour/3.14159265;\n"
         " vec3 sunColour=uSunColour; vec3 ambient=texColour*(0.17+0.13*max(N.y,0.0))*ao;\n"
         " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=texColour*vEmission;\n"
-        " float isPaint=max(1.0-step(0.01,abs(vMaterial-4.0)),1.0-step(0.01,abs(vMaterial-12.0))); float coatF=pow(1.0-VoH,5.0);\n"
+        " float isPaint=max(1.0-step(0.01,abs(vMaterial-4.0)),1.0-step(0.01,abs(vMaterial-12.0))); isPaint=max(isPaint,uVehicleMode); float coatF=pow(1.0-VoH,5.0);\n"
         " float coatSpec=pow(max(NoH,0.0),mix(180.0,320.0,1.0-roughness))*0.42*NoL; lit+=vec3(coatSpec*(0.20+0.80*coatF))*isPaint;\n"
+        " if(uVehicleMode>0.5){ vec2 suv=clamp((vClipPosition.xy/max(0.001,vClipPosition.w))*0.5+0.5,vec2(0.002),vec2(0.998)); vec3 R=reflect(-V,N); vec2 ruv=clamp(suv+R.xy*(0.025+0.095*(1.0-roughness)),vec2(0.002),vec2(0.998)); vec3 sceneReflection=texture2D(uSceneColor,ruv).rgb; float fres=pow(1.0-NoV,5.0); float reflectWeight=clamp((metallic*0.38+(1.0-roughness)*0.14+fres*0.16),0.0,0.58); lit=mix(lit,sceneReflection,reflectWeight); }\n"
+        " float vehicleGlass=uVehicleMode*(1.0-step(0.995,vColor.a)); vec3 vehicleGlassTint=mix(vec3(0.012,0.025,0.038),vec3(0.09,0.17,0.22),pow(1.0-NoV,5.0)); lit=mix(lit,vehicleGlassTint,vehicleGlass*0.72);\n"
         " float isGlass=1.0-step(0.01,abs(vMaterial-5.0)); float glassF=pow(1.0-NoV,5.0);\n"
         " vec3 glassColour=mix(vec3(0.018,0.035,0.052),vec3(0.10,0.19,0.25),glassF)+specular*1.35;\n"
         " lit=mix(lit,glassColour,isGlass*0.74);\n"
@@ -920,6 +932,8 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window,AAssetManager* asse
     if(!game.program) return false;
     game.locProjection=glGetUniformLocation(game.program,"uProjection");
     game.locView=glGetUniformLocation(game.program,"uView");
+    game.locModel=glGetUniformLocation(game.program,"uModel");
+    game.locVehicleMode=glGetUniformLocation(game.program,"uVehicleMode");
     game.locTime=glGetUniformLocation(game.program,"uTime");
     game.locTexture=glGetUniformLocation(game.program,"uAtlas");
     game.locNormalTexture=glGetUniformLocation(game.program,"uNormalAtlas");
