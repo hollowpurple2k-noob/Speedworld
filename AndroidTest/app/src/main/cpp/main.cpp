@@ -825,7 +825,11 @@ void updateGame(GameState& game) {
 
 void render(GameState& game) {
     if(!game.program||game.display==EGL_NO_DISPLAY) return;
+    if(game.postReady) glBindFramebuffer(GL_FRAMEBUFFER,game.sceneFramebuffer);
+    else glBindFramebuffer(GL_FRAMEBUFFER,0);
     glViewport(0,0,game.width,game.height);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
     glClearColor(0.60f,0.72f,0.79f,1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
 
@@ -843,6 +847,12 @@ void render(GameState& game) {
     buildPlayer(world,game);
     drawVertices(game,world,projection,view,true);
     drawOverlay(game);
+    if(game.postReady) {
+        runBloom(game);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glViewport(0,0,game.width,game.height);
+    }
     if(eglSwapBuffers(game.display,game.surface)!=EGL_TRUE) {
         LOGE("eglSwapBuffers failed: 0x%x",eglGetError());
         game.animating=false;
