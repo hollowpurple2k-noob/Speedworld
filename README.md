@@ -34,13 +34,13 @@ Source: https://mint.gg/free-3d-models/realistic-modern-car
 
 ## Native PBR and water rendering
 
-The Android renderer now builds a 12-material PBR atlas from the generated surface sheet and the original v12 vehicle paint palette. The build pipeline emits:
+The Android renderer now builds a 13-material PBR atlas from the generated surface sheet and the original v12 vehicle paint palette. The build pipeline emits:
 
 - Albedo/base-colour atlas.
 - Tangent-space normal atlas derived from multi-scale height detail.
 - Packed AO / roughness / metallic (ORM) atlas.
 - Height atlas used for low-cost parallax relief.
-- Material families for asphalt, grass, timber, foliage, automotive paint, glass, concrete, exposed rock, brick, roof shingles, dirt/gravel and metallic trim.
+- Material families for asphalt, grass, timber, foliage, original v12 paint, CC0 sedan paint, glass, concrete, exposed rock, brick, roof shingles, dirt/gravel and metallic trim.
 
 The GLES2 fragment shader uses a mobile-friendly Cook-Torrance / GGX lighting approximation, Fresnel response, automotive clearcoat, glass reflections, dynamic time-of-day sunlight, height fog with directional scattering, and the existing emissive bloom pipeline. Terrain vertices carry an alpha mask that blends grass/soil into exposed rock using slope, elevation and noise. The native scene also includes a lake basin with animated surface normals, Fresnel reflection and screen-space colour refraction.
 
