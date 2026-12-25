@@ -748,7 +748,7 @@ GLuint createProgram() {
         " float isGlass=(1.0-step(0.01,abs(vMaterial-5.0)))*(1.0-uVehicleMode); float glassF=pow(1.0-NoV,5.0);\n"
         " vec3 glassColour=mix(vec3(0.018,0.035,0.052),vec3(0.10,0.19,0.25),glassF)+specular*1.35;\n"
         " lit=mix(lit,glassColour,isGlass*0.74);\n"
-        " float isWater=step(1.5,vEmission); if(isWater>0.5){\n"
+        " float isWater=step(1.5,vEmission)*(1.0-uVehicleMode); if(isWater>0.5){\n"
         " vec3 waterN=normalize(vec3(sin(vWorldPosition.x*0.045+uTime*1.25)*0.075,1.0,cos(vWorldPosition.z*0.052-uTime*1.05)*0.075));\n"
         " vec2 screenUV=(vClipPosition.xy/max(0.001,vClipPosition.w))*0.5+0.5; vec2 refractUV=clamp(screenUV+waterN.xz*0.014,vec2(0.002),vec2(0.998));\n"
         " vec3 refracted=texture2D(uSceneColor,refractUV).rgb*vec3(0.62,0.83,0.91); float waterF=pow(1.0-max(dot(waterN,V),0.0),5.0);\n"
