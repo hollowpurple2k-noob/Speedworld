@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "AndroidTest/**"
-      - "tools/**"
+      - "tools/**"\n      - "Credits/VEHICLE_ASSETS.md"
       - "index.html"
       - ".github/workflows/android-native-test.yml"
   workflow_dispatch:
@@ -27,6 +27,25 @@ jobs:
         run: |
           python3 -m venv /tmp/speedworld-assets
           /tmp/speedworld-assets/bin/pip install Pillow
+
+      - name: Download six premium ground vehicles
+        run: |
+          mkdir -p tools/premium_vehicles
+          for model in \
+            flagship-luxury-saloon \
+            v12-grand-tourer \
+            mid-engine-supercar \
+            electric-luxury-fastback \
+            luxury-suv \
+            luxury-crew-cab-pickup; do
+            curl -fL --retry 3 --retry-delay 2 \
+              "https://vinish-characters.pages.dev/premium-vehicles/${model}.glb" \
+              -o "tools/premium_vehicles/${model}.glb"
+            test -s "tools/premium_vehicles/${model}.glb"
+          done
+
+      - name: Convert six high-detail vehicles and bake per-part PBR atlases
+        run: /tmp/speedworld-assets/bin/python tools/extract_premium_vehicles.py
 
       - name: Download CC0 realistic modern-car model
         run: |
