@@ -193,9 +193,10 @@ inline void terrainChunk(std::vector<Vertex>& out,int ci,int cj) {
         const float slopeRock=smooth(0.88f,0.58f,n.y);
         const float altitudeRock=smooth(105.0f,205.0f,h);
         const float biomeRock=(bi==3||bi==4||bi==5||bi==8)?0.42f:0.0f;
-        const float rockMask=clamp01(std::max(slopeRock,altitudeRock)+biomeRock
-                                     +0.10f*(noise(x/13.0f,z/13.0f)-0.5f));
-        vertex(out,{x,h,z},n,x/9.0f,z/9.0f,1.0f,r,g,b,rockMask);
+        const float rockMask=std::min(0.98f,clamp01(std::max(slopeRock,altitudeRock)+biomeRock
+                                     +0.10f*(noise(x/13.0f,z/13.0f)-0.5f)));
+        const float baseMaterial=(bi==3||bi==4||bi==5||bi==8||bi==9)?10.0f:1.0f;
+        vertex(out,{x,h,z},n,x/9.0f,z/9.0f,baseMaterial,r,g,b,rockMask);
     };
     for(int j=0;j<GRID;++j) for(int i=0;i<GRID;++i) {
         const int x=1+i*2,z=1+j*2;
