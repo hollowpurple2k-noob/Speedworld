@@ -493,8 +493,9 @@ inline void drawWorld(GameState& game,const Mat4& projection,const Mat4& view) {
 inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
     const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
     const float ground=height(game.worldX,game.worldZ);
-    if(game.originalVehicleLoaded) {
-        // Body and wheel meshes are decoded from the exact geometry embedded in v12.
+    const int selected=std::clamp(game.selectedVehicle,0,3);
+    const NativeVehicleMesh& vehicle=game.originalVehicles[static_cast<size_t>(selected)];
+    if(vehicle.loaded) {
         auto appendBody=[&](const Vertex& source) {
             Vertex v=source;
             const float lx=source.px,lz=-source.pz;
@@ -506,11 +507,11 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
             v.nz=-sn*nx+cs*nz;
             out.push_back(v);
         };
-        for(const Vertex& v:game.originalBodyVertices) appendBody(v);
+        for(const Vertex& v:vehicle.body) appendBody(v);
         const float spinC=std::cos(game.wheelRotation),spinS=std::sin(game.wheelRotation);
         for(size_t wheel=0;wheel<4;++wheel) {
-            const Vec3 centre=game.originalWheelCenters[wheel];
-            for(const Vertex& source:game.originalWheelVertices[wheel]) {
+            const Vec3 centre=vehicle.wheelCentres[wheel];
+            for(const Vertex& source:vehicle.wheels[wheel]) {
                 Vertex v=source;
                 const float localY=spinC*source.py+spinS*source.pz;
                 const float localZ=-spinS*source.py+spinC*source.pz;
@@ -529,9 +530,9 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
             }
         }
     } else {
-        const size_t start=out.size();
+        const size_t first=out.size();
         addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
-        for(size_t i=start;i<out.size();++i) {
+        for(size_t i=first;i<out.size();++i) {
             Vertex& v=out[i];
             const float lx=v.px,lz=v.pz;
             v.px=game.worldX+cs*lx+sn*lz;
