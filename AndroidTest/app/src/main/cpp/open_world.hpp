@@ -651,6 +651,27 @@ inline void appendAutomotiveDetails(std::vector<Vertex>& out,const GameState& ga
     }
 }
 
+inline void appendModernVehicleLights(std::vector<Vertex>& out,const GameState& game,
+                                         float ground,float yOffset,float cs,float sn) {
+    std::vector<Vertex> lamps;
+    for(float side : {-1.0f,1.0f}) {
+        box(lamps,{side*0.57f,0.10f,1.92f},{0.34f,0.09f,0.035f},6,1.55f,1.0f,0.88f,0.66f);
+        box(lamps,{side*0.59f,0.02f,-1.92f},{0.36f,0.10f,0.035f},6,1.20f,0.96f,0.025f,0.018f);
+        box(lamps,{side*0.59f,0.02f,-1.94f},{0.10f,0.055f,0.025f},6,1.35f,1.0f,0.12f,0.04f);
+    }
+    for(const Vertex& source:lamps) {
+        Vertex v=source;
+        const float lx=source.px,lz=source.pz;
+        const float nx=source.nx,nz=source.nz;
+        v.px=game.worldX+cs*lx+sn*lz;
+        v.py=ground+source.py+yOffset;
+        v.pz=game.worldZ-sn*lx+cs*lz;
+        v.nx=cs*nx+sn*nz;
+        v.nz=-sn*nx+cs*nz;
+        out.push_back(v);
+    }
+}
+
 inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
     const float cs=std::cos(game.yaw),sn=std::sin(game.yaw);
     const float ground=height(game.worldX,game.worldZ);
@@ -702,6 +723,7 @@ inline void buildPlayer(std::vector<Vertex>& out,const GameState& game) {
             }
         }
         if(selected<4) appendAutomotiveDetails(out,game,ground,cs,sn);
+        else appendModernVehicleLights(out,game,ground,vehicleYOffset,cs,sn);
     } else {
         const size_t first=out.size();
         addCar(out,0.0f,0.0f,1.12f,true,0.62f,0.035f,0.055f);
