@@ -7,7 +7,7 @@ Atlas layout matches native material IDs:
 The generated RGBA files are raw pixels to keep the Android runtime decoder tiny.
 """
 from __future__ import annotations
-import base64, json, re, struct, zlib
+import base64, json, re
 from io import BytesIO
 from pathlib import Path
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
@@ -101,39 +101,54 @@ def write_raw(image, filename):
 def main():
     assets = load_assets()
     source = {k: decode_texture(v) for k,v in assets["tex"].items()}
-    # Material IDs used by the native world mesh.
-    specs = [
-        ("pave", 0.92, 0.00, 2.0),
-        ("ground", 0.96, 0.00, 3.2),
-        ("wood", 0.78, 0.00, 2.3),
-        ("ground", 0.94, 0.00, 2.6),
-        ("car", 0.24, 0.52, 0.75),
-        ("roof", 0.12, 0.04, 0.35),
-        ("floor", 0.82, 0.02, 1.7),
-        ("brick", 0.88, 0.00, 2.4),
+    # The generated 4x2 surface sheet supplies the environment materials.
+    sheet_bytes = base64.b64decode((ROOT / "tools/generated_surface_atlas.jpg.b64").read_text().strip())
+    sheet = Image.open(BytesIO(sheet_bytes)).convert("RGB")
+    sw, sh = sheet.size
+    if sw % 4 or sh % 2:
+        raise RuntimeError(f"Generated surface sheet must be 4x2, got {sw}x{sh}")
+    generated = []
+    for row in range(2):
+        for col in range(4):
+            tile = sheet.crop((col*sw//4,row*sh//2,(col+1)*sw//4,(row+1)*sh//2))
+            generated.append(ImageOps.fit(tile,(TILE,TILE),method=Image.Resampling.LANCZOS))
+    # Material IDs must match the C++ world mesh. Vehicle colour palette is
+    # retained from v12; glass is a physically tinted, low-roughness surface.
+    car = ImageOps.fit(source["car"],(TILE,TILE),method=Image.Resampling.LANCZOS)
+    glass = Image.new("RGB",(TILE,TILE))
+    gp = glass.load()
+    for y in range(TILE):
+        for x in range(TILE):
+            streak = max(0.0,1.0-abs((x+y*0.42)-72.0)/15.0)
+            gp[x,y] = (int(23+streak*28),int(43+streak*49),int(58+streak*65))
+    foliage = Image.blend(generated[2],Image.new("RGB",(TILE,TILE),(43,78,34)),0.36)
+    rock = Image.blend(generated[3],Image.new("RGB",(TILE,TILE),(105,103,95)),0.18)
+    bases = [
+        generated[0], generated[2], generated[7], foliage,
+        car, glass, generated[4], rock
     ]
-    bases, normals, orms, heights = [], [], [], []
-    for i,(name,rough,metal,strength) in enumerate(specs):
-        base = tile_for(source, name)
-        if i == 1:
-            base = Image.blend(base, Image.new("RGB", base.size, (64,91,48)), 0.24)
-        elif i == 3:
-            base = Image.blend(base, Image.new("RGB", base.size, (39,91,42)), 0.42)
-        elif i == 5:
-            base = Image.blend(base, Image.new("RGB", base.size, (48,91,112)), 0.52)
-        elif i == 7:
-            base = Image.blend(base, Image.new("RGB", base.size, (104,91,75)), 0.28)
-        height = make_height(base, i)
-        bases.append(base.convert("RGBA"))
+    specs = [
+        (0.92,0.00,2.0), (0.96,0.00,3.2), (0.78,0.00,2.3),
+        (0.94,0.00,2.6), (0.22,0.72,0.0), (0.10,0.04,0.0),
+        (0.82,0.02,1.7), (0.88,0.00,2.4)
+    ]
+    normals, orms, heights = [], [], []
+    for i,(rough,metal,strength) in enumerate(specs):
+        base = bases[i].convert("RGB")
+        if i in (4,5):
+            height = Image.new("L",(TILE,TILE),128)
+        else:
+            height = make_height(base,i)
+        normals.append(make_normal(height,strength) if strength>0 else
+                       Image.new("RGBA",(TILE,TILE),(128,128,255,255)))
+        orms.append(make_orm(height,rough,metal))
         heights.append(height.convert("RGBA"))
-        normals.append(make_normal(height, strength))
-        orms.append(make_orm(height, rough, metal))
     OUT.mkdir(parents=True, exist_ok=True)
-    write_raw(atlas(bases), "albedo.png")
+    write_raw(atlas([im.convert("RGBA") for im in bases]), "albedo.png")
     write_raw(atlas(normals), "normal.png")
     write_raw(atlas(orms), "orm.png")
     write_raw(atlas(heights), "height.png")
-    print("Generated native PBR material atlases (512x256 RGBA): albedo, normal, ORM, height")
+    print("Generated native PBR atlas set from generated surface materials + original v12 car palette (512x256).")
 
 if __name__ == "__main__":
     main()
