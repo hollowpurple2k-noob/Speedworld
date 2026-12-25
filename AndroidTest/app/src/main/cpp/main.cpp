@@ -113,6 +113,10 @@ struct GameState {
     GLuint normalAtlas = 0;
     GLuint ormAtlas = 0;
     GLuint heightAtlas = 0;
+    GLuint waterSceneTexture = 0;
+    GLuint worldWaterVbo = 0;
+    size_t worldWaterUploadedCount = 0;
+    int worldWaterUploadedChunkX = 999998, worldWaterUploadedChunkZ = 999998;
     GLuint postBrightProgram = 0;
     GLuint postBlurProgram = 0;
     GLuint postCompositeProgram = 0;
@@ -142,6 +146,7 @@ struct GameState {
     GLint locHeightTexture = -1;
     GLint locSunDirection = -1;
     GLint locSunColour = -1;
+    GLint locSceneTexture = -1;
     int width = 1;
     int height = 1;
     bool animating = false;
@@ -542,15 +547,15 @@ GLuint createProgram() {
         "attribute float aMaterial; attribute vec4 aColor; attribute float aEmission;\n"
         "uniform mat4 uProjection; uniform mat4 uView;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
         "void main(){ vec4 viewPos=uView*vec4(aPosition,1.0);\n"
         " vWorldPosition=aPosition; vViewPosition=viewPos.xyz; vNormal=normalize(mat3(uView)*aNormal);\n"
-        " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
+        " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission; vClipPosition=uProjection*viewPos;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
-        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
+        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform sampler2D uSceneColor; uniform vec3 uSunDirection; uniform vec3 uSunColour; uniform float uTime;\n"
         "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission; varying vec4 vClipPosition;\n"
         "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
         " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
         " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,2.0);\n"
@@ -578,13 +583,18 @@ GLuint createProgram() {
         " float isGlass=1.0-step(0.01,abs(vMaterial-5.0)); float glassF=pow(1.0-NoV,5.0);\n"
         " vec3 glassColour=mix(vec3(0.018,0.035,0.052),vec3(0.10,0.19,0.25),glassF)+specular*1.35;\n"
         " lit=mix(lit,glassColour,isGlass*0.74);\n"
+        " float isWater=step(1.5,vEmission); vec3 waterN=normalize(vec3(sin(vWorldPosition.x*0.045+uTime*1.25)*0.075,1.0,cos(vWorldPosition.z*0.052-uTime*1.05)*0.075));\n"
+        " vec2 screenUV=(vClipPosition.xy/max(0.001,vClipPosition.w))*0.5+0.5; vec2 refractUV=clamp(screenUV+waterN.xz*0.014,vec2(0.002),vec2(0.998));\n"
+        " vec3 refracted=texture2D(uSceneColor,refractUV).rgb*vec3(0.62,0.83,0.91); float waterF=pow(1.0-max(dot(waterN,V),0.0),5.0);\n"
+        " float sunGlint=pow(max(dot(reflect(-L,waterN),V),0.0),96.0); vec3 waterReflection=mix(vec3(0.018,0.095,0.13),uSunColour*0.48,0.28+waterF*0.62);\n"
+        " vec3 waterLit=mix(refracted,waterReflection,0.22+waterF*0.70)+vec3(sunGlint*0.75); lit=mix(lit,waterLit,isWater);\n"
         " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\n"
         " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25; float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\n"
         " float density=0.0035+0.0115*exp(-sampleHeight*0.16); float n=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i)); opticalDepth+=density*stepLength*n; }\n"
         " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(uSunDirection)),0.0),7.0);\n"
         " float shaftNoise=0.5+0.5*sin(vWorldPosition.x*0.035+vWorldPosition.z*0.021+sin(vWorldPosition.z*0.009+uTime*0.12));\n"
         " vec3 fogColour=vec3(0.61,0.72,0.77)+vec3(0.13,0.095,0.055)*sunPhase*(0.65+0.35*shaftNoise); lit=mix(lit,fogColour,clamp(fog,0.0,0.90));\n"
-        " gl_FragColor=vec4(lit,1.0); }\n";
+        " gl_FragColor=vec4(lit,mix(1.0,0.82,isWater)); }\n";
 
     const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
     const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fs);
@@ -826,6 +836,7 @@ void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
     glUniform1i(game.locNormalTexture,1);
     glUniform1i(game.locOrmTexture,2);
     glUniform1i(game.locHeightTexture,3);
+    glUniform1i(game.locSceneTexture,4);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,game.atlas);
     glActiveTexture(GL_TEXTURE1);
@@ -834,6 +845,8 @@ void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
     glBindTexture(GL_TEXTURE_2D,game.ormAtlas?game.ormAtlas:game.atlas);
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D,game.heightAtlas?game.heightAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D,game.waterSceneTexture?game.waterSceneTexture:game.atlas);
     glActiveTexture(GL_TEXTURE0);
     glBindBuffer(GL_ARRAY_BUFFER,game.vbo);
     glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(vertices.size()*sizeof(Vertex)),
@@ -909,9 +922,11 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window,AAssetManager* asse
     game.locHeightTexture=glGetUniformLocation(game.program,"uHeightAtlas");
     game.locSunDirection=glGetUniformLocation(game.program,"uSunDirection");
     game.locSunColour=glGetUniformLocation(game.program,"uSunColour");
+    game.locSceneTexture=glGetUniformLocation(game.program,"uSceneColor");
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
     loadPbrMaterialAtlases(game,assets);
+    game.waterSceneTexture=createRenderTexture(game.width,game.height);
     if(!createPostTargets(game)) {
         LOGE("Bloom pipeline unavailable; continuing with the forward renderer");
     }
@@ -937,6 +952,8 @@ void shutdownDisplay(GameState& game) {
         if(game.normalAtlas) glDeleteTextures(1,&game.normalAtlas);
         if(game.ormAtlas) glDeleteTextures(1,&game.ormAtlas);
         if(game.heightAtlas) glDeleteTextures(1,&game.heightAtlas);
+        if(game.waterSceneTexture) glDeleteTextures(1,&game.waterSceneTexture);
+        if(game.worldWaterVbo) glDeleteBuffers(1,&game.worldWaterVbo);
         if(game.program) glDeleteProgram(game.program);
         eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
         if(game.context!=EGL_NO_CONTEXT) eglDestroyContext(game.display,game.context);
