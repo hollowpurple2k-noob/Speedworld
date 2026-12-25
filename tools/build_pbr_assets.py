@@ -2,8 +2,8 @@
 """Build compact native PBR atlases from the original SPEEDWORLD v12 textures.
 
 Atlas layout matches native material IDs:
-0 asphalt, 1 grass, 2 timber, 3 foliage, 4 CC0 vehicle PBR, 5 glass,
-6 concrete, 7 rock, 8 brick, 9 roof, 10 dirt/gravel, 11 metallic trim.
+0 asphalt, 1 grass, 2 timber, 3 foliage, 4 original v12 paint, 5 glass,
+6 concrete, 7 rock, 8 brick, 9 roof, 10 dirt/gravel, 11 metallic trim, 12 CC0 modern-car PBR.
 The generated RGBA files are raw pixels to keep the Android runtime decoder tiny.
 """
 from __future__ import annotations
@@ -167,7 +167,7 @@ def main():
     write_raw(atlas(normals), "normal.png")
     write_raw(atlas(orms), "orm.png")
     write_raw(atlas(heights), "height.png")
-    print("Generated native PBR atlas set: 12 materials, 512x512 RGBA.")
+    print("Generated native PBR atlas set: 13 materials, 512x512 RGBA.")
 
 if __name__ == "__main__":
     main()
