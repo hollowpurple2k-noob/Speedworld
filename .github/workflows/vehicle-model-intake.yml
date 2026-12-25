@@ -22,7 +22,7 @@ jobs:
             v12-grand-tourer
             mid-engine-supercar
             electric-luxury-fastback
-            luxury-seven-seat-suv
+            luxury-suv
             luxury-crew-cab-pickup
           )
           for model in "${models[@]}"; do
