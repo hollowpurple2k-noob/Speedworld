@@ -115,8 +115,9 @@ def main():
     # Material IDs must match the C++ world mesh. Vehicle colour palette is
     # retained from v12; glass is a physically tinted, low-roughness surface.
     car_path=ROOT/"tools/cc0_car_basecolor.png"
-    car = Image.open(car_path).convert("RGB") if car_path.exists() else source["car"]
-    car = ImageOps.fit(car,(TILE,TILE),method=Image.Resampling.LANCZOS)
+    modern_car = Image.open(car_path).convert("RGB") if car_path.exists() else source["car"]
+    modern_car = ImageOps.fit(modern_car,(TILE,TILE),method=Image.Resampling.LANCZOS)
+    original_car = ImageOps.fit(source["car"],(TILE,TILE),method=Image.Resampling.LANCZOS)
     glass = Image.new("RGB",(TILE,TILE))
     gp = glass.load()
     for y in range(TILE):
@@ -127,15 +128,16 @@ def main():
     rock = Image.blend(generated[3],Image.new("RGB",(TILE,TILE),(105,103,95)),0.18)
     bases = [
         generated[0], generated[2], generated[7], foliage,
-        car, glass, generated[4], rock
+        original_car, glass, generated[4], rock
     ]
     metal = Image.blend(generated[4],Image.new("RGB",(TILE,TILE),(150,160,172)),0.48)
-    bases.extend([generated[5], generated[6], generated[1], metal])
+    bases.extend([generated[5], generated[6], generated[1], metal, modern_car])
     specs = [
         (0.92,0.00,2.0), (0.96,0.00,3.2), (0.78,0.00,2.3),
         (0.94,0.00,2.6), (0.22,0.72,0.0), (0.10,0.04,0.0),
         (0.82,0.02,1.7), (0.88,0.00,2.4), (0.86,0.00,2.6),
-        (0.72,0.00,1.8), (0.96,0.00,3.0), (0.28,0.82,0.9)
+        (0.72,0.00,1.8), (0.96,0.00,3.0), (0.28,0.82,0.9),
+        (0.22,0.72,0.0)
     ]
     normals, orms, heights = [], [], []
     for i,(rough,metal,strength) in enumerate(specs):
@@ -152,14 +154,14 @@ def main():
     # metallic-roughness channels instead of deriving them from its albedo.
     normal_path=ROOT/"tools/cc0_car_normal.png"
     if normal_path.exists():
-        normals[4]=ImageOps.fit(Image.open(normal_path).convert("RGBA"),(TILE,TILE),method=Image.Resampling.LANCZOS)
+        normals[12]=ImageOps.fit(Image.open(normal_path).convert("RGBA"),(TILE,TILE),method=Image.Resampling.LANCZOS)
     mr_path=ROOT/"tools/cc0_car_metalrough.png"
     if mr_path.exists():
         mr=ImageOps.fit(Image.open(mr_path).convert("RGB"),(TILE,TILE),method=Image.Resampling.LANCZOS)
         channels=mr.split()
         ao=Image.new("L",(TILE,TILE),255)
         alpha=Image.new("L",(TILE,TILE),255)
-        orms[4]=Image.merge("RGBA",(ao,channels[1],channels[2],alpha))
+        orms[12]=Image.merge("RGBA",(ao,channels[1],channels[2],alpha))
     OUT.mkdir(parents=True, exist_ok=True)
     write_raw(atlas([im.convert("RGBA") for im in bases]), "albedo.png")
     write_raw(atlas(normals), "normal.png")
