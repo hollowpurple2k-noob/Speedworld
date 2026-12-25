@@ -110,6 +110,9 @@ struct GameState {
     GLuint program = 0;
     GLuint vbo = 0;
     GLuint atlas = 0;
+    GLuint normalAtlas = 0;
+    GLuint ormAtlas = 0;
+    GLuint heightAtlas = 0;
     GLuint postBrightProgram = 0;
     GLuint postBlurProgram = 0;
     GLuint postCompositeProgram = 0;
@@ -134,6 +137,9 @@ struct GameState {
     GLint locView = -1;
     GLint locTime = -1;
     GLint locTexture = -1;
+    GLint locNormalTexture = -1;
+    GLint locOrmTexture = -1;
+    GLint locHeightTexture = -1;
     int width = 1;
     int height = 1;
     bool animating = false;
@@ -466,6 +472,52 @@ void buildTextureAtlas(GameState& game) {
     glBindTexture(GL_TEXTURE_2D,0);
 }
 
+bool loadRawMaterialTexture(AAssetManager* manager,const char* path,GLuint& texture) {
+    if(!manager) return false;
+    AAsset* asset=AAssetManager_open(manager,path,AASSET_MODE_BUFFER);
+    if(!asset) { LOGE("PBR texture missing: %s",path); return false; }
+    constexpr size_t expected=512u*256u*4u;
+    const off_t length=AAsset_getLength(asset);
+    if(length!=static_cast<off_t>(expected)) {
+        LOGE("PBR texture has wrong size: %s (%lld)",path,static_cast<long long>(length));
+        AAsset_close(asset); return false;
+    }
+    std::vector<uint8_t> pixels(expected);
+    const int read=AAsset_read(asset,pixels.data(),expected);
+    AAsset_close(asset);
+    if(read!=static_cast<int>(expected)) { LOGE("PBR texture read failed: %s",path); return false; }
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,512,256,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,0);
+    return glGetError()==GL_NO_ERROR;
+}
+
+bool loadPbrMaterialAtlases(GameState& game,AAssetManager* manager) {
+    GLuint albedo=0,normal=0,orm=0,height=0;
+    const bool ok=loadRawMaterialTexture(manager,"materials/albedo.png.rgba",albedo)
+        &&loadRawMaterialTexture(manager,"materials/normal.png.rgba",normal)
+        &&loadRawMaterialTexture(manager,"materials/orm.png.rgba",orm)
+        &&loadRawMaterialTexture(manager,"materials/height.png.rgba",height);
+    if(!ok) {
+        if(albedo) glDeleteTextures(1,&albedo);
+        if(normal) glDeleteTextures(1,&normal);
+        if(orm) glDeleteTextures(1,&orm);
+        if(height) glDeleteTextures(1,&height);
+        LOGE("PBR atlas load incomplete; retaining procedural fallback atlas");
+        return false;
+    }
+    if(game.atlas) glDeleteTextures(1,&game.atlas);
+    game.atlas=albedo; game.normalAtlas=normal; game.ormAtlas=orm; game.heightAtlas=height;
+    LOGI("Loaded PBR atlas set: albedo + tangent normals + AO/roughness/metalness + height");
+    return true;
+}
+
 GLuint compileShader(GLenum type,const char* source) {
     GLuint shader=glCreateShader(type);
     glShaderSource(shader,1,&source,nullptr);
@@ -494,31 +546,35 @@ GLuint createProgram() {
         " vUV=aUV; vMaterial=aMaterial; vColor=aColor; vEmission=aEmission;\n"
         " gl_Position=uProjection*viewPos; }\n";
     static const char* fs =
-        "precision mediump float; uniform sampler2D uAtlas; uniform float uTime;\n"
-        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\n"
-        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\n"
-        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\n"
-        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\n"
-        " vec2 uv=(vec2(col,row)+localUV)/vec2(4.0,2.0);\n"
-        " float warp=sin(vUV.y*21.0+uTime*1.7)*0.0025;\n"
-        " if(vMaterial<0.5 || (vMaterial>4.5 && vMaterial<5.5)) uv.x+=warp;\n"
-        " vec4 tex=texture2D(uAtlas,uv)*vColor;\n"
-        " vec3 N=normalize(vNormal); vec3 L=normalize(vec3(-0.35,0.78,0.52));\n"
-        " vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\n"
-        " float diff=max(dot(N,L),0.0);\n"
-        " float spec=pow(max(dot(N,H),0.0),mix(18.0,72.0,step(3.5,vMaterial)))*0.28;\n"
-        " vec3 lit=tex.rgb*(0.34+0.78*diff)+vec3(spec);\n"
-        " lit+=tex.rgb*vEmission;\n"
-        " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\n"
-        " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25;\n"
-        " float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\n"
-        " float density=0.0045+0.0105*exp(-sampleHeight*0.16);\n"
-        " float noise=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i));\n"
-        " opticalDepth+=density*stepLength*noise; }\n"
-        " float fog=1.0-exp(-opticalDepth); float phase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),6.0);\n"
-        " vec3 fogColor=vec3(0.61,0.72,0.77)+vec3(0.10,0.075,0.045)*phase;\n"
-        " lit=mix(lit,fogColor,clamp(fog,0.0,0.92));\n"
-        " gl_FragColor=vec4(lit,tex.a); }\n";
+        "precision mediump float; uniform sampler2D uAtlas; uniform sampler2D uNormalAtlas; uniform sampler2D uOrmAtlas; uniform sampler2D uHeightAtlas; uniform float uTime;\\n"
+        "varying vec3 vNormal; varying vec3 vViewPosition; varying vec3 vWorldPosition; varying vec2 vUV;\\n"
+        "varying float vMaterial; varying vec4 vColor; varying float vEmission;\\n"
+        "void main(){ vec2 localUV=fract(vUV*vec2(2.0,3.0));\\n"
+        " float col=mod(vMaterial,4.0); float row=floor(vMaterial/4.0);\\n"
+        " vec2 cell=(vec2(col,row)); vec2 uv=(cell+localUV)/vec2(4.0,2.0);\\n"
+        " float h0=texture2D(uHeightAtlas,uv).r;\\n"
+        " if(vMaterial<4.0 || vMaterial>5.5){ vec2 viewOffset=normalize(vViewPosition.xy+vec2(0.0001))*((h0-0.5)*0.010); localUV=clamp(localUV-viewOffset,vec2(0.003),vec2(0.997)); uv=(cell+localUV)/vec2(4.0,2.0); }\\n"
+        " vec4 tex=texture2D(uAtlas,uv)*vColor; vec3 orm=texture2D(uOrmAtlas,uv).rgb;\\n"
+        " float ao=orm.r; float roughness=clamp(orm.g,0.055,1.0); float metallic=clamp(orm.b,0.0,1.0);\\n"
+        " vec3 N0=normalize(vNormal); vec3 up=abs(N0.y)<0.94?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\\n"
+        " vec3 T=normalize(cross(up,N0)); vec3 B=normalize(cross(N0,T));\\n"
+        " vec3 mapN=texture2D(uNormalAtlas,uv).xyz*2.0-1.0; vec3 N=normalize(mat3(T,B,N0)*mapN);\\n"
+        " vec3 L=normalize(vec3(-0.35,0.78,0.52)); vec3 V=normalize(-vViewPosition); vec3 H=normalize(L+V);\\n"
+        " float NoL=max(dot(N,L),0.0); float NoV=max(dot(N,V),0.001); float NoH=max(dot(N,H),0.0); float VoH=max(dot(V,H),0.0);\\n"
+        " float a=roughness*roughness; float a2=a*a; float d=NoH*NoH*(a2-1.0)+1.0;\\n"
+        " float D=a2/max(0.001,3.14159265*d*d); float k=(roughness+1.0); k=k*k*0.125;\\n"
+        " float Gv=NoV/(NoV*(1.0-k)+k); float Gl=NoL/(NoL*(1.0-k)+k);\\n"
+        " vec3 F0=mix(vec3(0.04),tex.rgb,metallic); vec3 F=F0+(1.0-F0)*pow(1.0-VoH,5.0);\\n"
+        " vec3 specular=(D*Gv*Gl*F)/max(0.001,4.0*NoV*max(NoL,0.001));\\n"
+        " vec3 diffuse=(1.0-F)*(1.0-metallic)*tex.rgb/3.14159265;\\n"
+        " vec3 sunColour=vec3(1.0,0.96,0.88); vec3 ambient=tex.rgb*(0.17+0.13*max(N.y,0.0))*ao;\\n"
+        " vec3 lit=ambient+(diffuse+specular)*sunColour*NoL*2.0; lit+=tex.rgb*vEmission;\\n"
+        " float rayLength=length(vViewPosition); float stepLength=rayLength*0.25; float opticalDepth=0.0;\\n"
+        " for(int i=0;i<4;i++){ float t=(float(i)+0.5)*0.25; float sampleHeight=mix(4.0,max(0.15,vWorldPosition.y),t);\\n"
+        " float density=0.0035+0.0115*exp(-sampleHeight*0.16); float n=0.90+0.10*sin((vWorldPosition.x+vWorldPosition.z)*0.13+uTime*0.22+float(i)); opticalDepth+=density*stepLength*n; }\\n"
+        " float fog=1.0-exp(-opticalDepth); float sunPhase=pow(max(dot(V,normalize(vec3(0.25,0.55,0.78))),0.0),7.0);\\n"
+        " vec3 fogColour=vec3(0.61,0.72,0.77)+vec3(0.13,0.095,0.055)*sunPhase; lit=mix(lit,fogColour,clamp(fog,0.0,0.90));\\n"
+        " gl_FragColor=vec4(lit,tex.a); }\\n";
 
     const GLuint vert=compileShader(GL_VERTEX_SHADER,vs);
     const GLuint frag=compileShader(GL_FRAGMENT_SHADER,fs);
@@ -749,8 +805,18 @@ void drawVertices(GameState& game,const std::vector<Vertex>& vertices,
     glUniformMatrix4fv(game.locView,1,GL_FALSE,view.m);
     glUniform1f(game.locTime,game.timeSeconds);
     glUniform1i(game.locTexture,0);
+    glUniform1i(game.locNormalTexture,1);
+    glUniform1i(game.locOrmTexture,2);
+    glUniform1i(game.locHeightTexture,3);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,game.atlas);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D,game.normalAtlas?game.normalAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D,game.ormAtlas?game.ormAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D,game.heightAtlas?game.heightAtlas:game.atlas);
+    glActiveTexture(GL_TEXTURE0);
     glBindBuffer(GL_ARRAY_BUFFER,game.vbo);
     glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(vertices.size()*sizeof(Vertex)),
                  vertices.data(),GL_DYNAMIC_DRAW);
@@ -820,8 +886,12 @@ bool initialiseDisplay(GameState& game,ANativeWindow* window) {
     game.locView=glGetUniformLocation(game.program,"uView");
     game.locTime=glGetUniformLocation(game.program,"uTime");
     game.locTexture=glGetUniformLocation(game.program,"uAtlas");
+    game.locNormalTexture=glGetUniformLocation(game.program,"uNormalAtlas");
+    game.locOrmTexture=glGetUniformLocation(game.program,"uOrmAtlas");
+    game.locHeightTexture=glGetUniformLocation(game.program,"uHeightAtlas");
     glGenBuffers(1,&game.vbo);
     buildTextureAtlas(game);
+    loadPbrMaterialAtlases(game,app->activity?app->activity->assetManager:nullptr);
     if(!createPostTargets(game)) {
         LOGE("Bloom pipeline unavailable; continuing with the forward renderer");
     }
@@ -844,6 +914,9 @@ void shutdownDisplay(GameState& game) {
         if(game.vbo) glDeleteBuffers(1,&game.vbo);
         if(game.worldVbo) glDeleteBuffers(1,&game.worldVbo);
         if(game.atlas) glDeleteTextures(1,&game.atlas);
+        if(game.normalAtlas) glDeleteTextures(1,&game.normalAtlas);
+        if(game.ormAtlas) glDeleteTextures(1,&game.ormAtlas);
+        if(game.heightAtlas) glDeleteTextures(1,&game.heightAtlas);
         if(game.program) glDeleteProgram(game.program);
         eglMakeCurrent(game.display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
         if(game.context!=EGL_NO_CONTEXT) eglDestroyContext(game.display,game.context);
