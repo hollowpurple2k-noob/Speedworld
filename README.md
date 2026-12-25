@@ -1,50 +1,63 @@
 # SPEEDWORLD
 
-Speedworld is being rebuilt from its original Three.js browser prototype into a native Android C++ driving game, with a separate Unreal Engine 5.9 project scaffold retained for the longer-term high-end game target.
+SPEEDWORLD is a native Android C++ port in progress, based on the original **v12** Three.js game preserved in `index.html`. The browser source remains the reference specification; the Android application is being rebuilt as a native world simulation and renderer rather than wrapping the old HTML page.
 
-## Current Android C++ test build
+## Current Android C++ open-world alpha
 
-The `AndroidTest/` directory builds a native ARM64 Android application using C++17, Android NativeActivity, OpenGL ES 2, EGL and CMake.
+The `AndroidTest/` application uses C++17, Android NativeActivity, OpenGL ES 2, EGL, the Android NDK and CMake.
 
-The test scene now includes:
-- A procedural 3D road, roadside terrain and faceted distant ridgelines.
-- Procedural trees, rocks, guardrails, warning signs, posts and street lights.
-- Procedural car meshes with body panels, cabin glass, wheels, mirrors, grille and lights.
-- A generated texture atlas for asphalt, grass, bark, foliage, paint, glass, metal and concrete.
-- Directional diffuse/specular lighting, a low-cost four-sample height-fog approximation, subtle UV distortion, emissive light surfaces and a half-resolution bloom extraction/blur/composite pass.
-- Touch steering, acceleration and braking, with a simple speed display.
+The current native build includes:
 
-This is a native-renderer prototype, not yet a finished AAA game. It uses lightweight procedural geometry and a generated runtime texture atlas rather than licensed photorealistic asset packs. The fog is a deliberately inexpensive four-sample approximation, not a high-quality production volumetric solution; the bloom is a half-resolution screen-space pass tuned for mobile.
+- **Free-roam world coordinates** — the vehicle travels through a large world rather than moving along a repeating fixed road.
+- **Streamed 7 × 7 terrain chunks** — terrain is generated around the current player position and rebuilt as the player enters another chunk.
+- **Source-derived terrain and road rules** — deterministic hash/value-noise/fBm terrain, 800 m warped road-grid spacing, road flattening, terrain normals and biome-sensitive surfaces.
+- **12 terrain/biome palettes** — including forest, woodland, countryside, desert, coastal, alpine, autumn, swamp, volcanic, highland, urban-edge and savannah colour families.
+- **Metro City layout** — a generated six-by-six urban grid with 209 building sites and 56 accessible open-front structures.
+- **World locations** — roadside vegetation and rocks, garages/repair outposts, landmark towers, and an airport runway/taxiway/apron/hangar/tower area.
+- **Driving and collision foundation** — throttle, brake, steering, surface-dependent grip, rolling/drag response, wheel rotation and basic collisions against the generated buildings, outposts, trees and rocks.
+- **Original v12 cars** — the build pipeline extracts the original embedded GT, Landy, Toyo and Tristar body/wheel geometry from `index.html`, packages them as Android assets, and exposes a touch selector for the four models.
+- **Mobile rendering** — native GLES2 geometry, generated texture atlas, directional lighting, distance/height fog approximation and a half-resolution bloom pass.
+- **Time-of-day foundation** — a continuous game clock that changes the sky illumination.
 
-## Android build pipeline
+### Controls
 
-The workflow at `.github/workflows/android-native-test.yml` builds an ARM64 debug APK on pushes to `AndroidTest/**` and supports manual dispatch. It caches the Android debug signing key and assigns an increasing versionCode from the GitHub Actions run number, allowing subsequent debug APK builds from this workflow to be installed as updates over earlier builds with the same app ID.
+- Tap the upper-centre selector to cycle through the original four cars.
+- Hold the lower-right area to accelerate.
+- Hold the upper-right area to brake.
+- Touch the left half of the screen to steer.
 
-The CI verification checks:
-- The APK file exists and is non-empty.
-- The ARM64 native library is packaged.
-- The library exports both `ANativeActivity_onCreate` and `android_main`.
-- The APK signature verifies.
+## Still to port
 
-The native-app glue is compiled directly into `libspeedworld.so`. This is required because Android's NativeActivity loader resolves `ANativeActivity_onCreate` dynamically; merely placing the glue in a static archive may allow the linker to discard that symbol.
+This is an **open-world alpha**, not full v12 feature parity and not yet an AAA release. The following substantial original systems are not yet implemented in the native build:
 
-Download build artifacts from the repository's Actions runs. Artifacts expire after 14 days.
+- Full vehicle roster and per-class physics, including the non-car vehicles and ten aircraft.
+- Original suspension, tyre, differential, transmission, damage and advanced handling simulation.
+- Full weather simulation and weather-specific rendering.
+- Complete world map/minimap, navigation and teleport interface.
+- Garage, credits, parts, upgrades and customisation screens.
+- Checkpoint/stunt/drift challenges and their scoring/progression.
+- Original audio engine, detailed effects, particles and skid-mark systems.
+- Full city/interior gameplay and complete collision/interaction behaviour.
+
+The first native cars currently share a common driving model. Their original meshes are real source geometry, but original image textures/material maps and the complete handling models still need to be ported.
 
 ## Project structure
 
-- `AndroidTest/` — native Android C++ test app and OpenGL ES renderer.
-- `Speedworld.uproject` and `Source/Speedworld/` — Unreal Engine C++ game foundation.
-- `Config/` — Unreal game and Android configuration.
-- `index.html` — preserved Three.js prototype and gameplay reference.
+- `index.html` — preserved SPEEDWORLD v12 reference game and embedded source assets.
+- `tools/extract_vehicle_assets.py` — extracts and converts original embedded car meshes during the Android build.
+- `AndroidTest/` — native Android C++ application and GLES2 renderer.
+- `AndroidTest/app/src/main/cpp/open_world.hpp` — terrain, road, biome, city, outpost, airport, streaming, driving and collision layer.
+- `AndroidTest/app/src/main/cpp/vehicle_model.hpp` — native loader for the original embedded car assets.
+- `Speedworld.uproject` and `Source/Speedworld/` — separate Unreal Engine 5.9 C++ project scaffold; it is not what the Android alpha APK packages.
 
-## Unreal Engine project status
+## Build and verification
 
-The Unreal project contains a C++ game module, game mode and Chaos vehicle pawn interface. It is not yet a complete port or a build-tested Unreal Android game. It still needs a configured vehicle Blueprint, skeletal mesh, physics asset, wheel classes, playable map, touch UI, world assets and a licensed Unreal build environment.
+GitHub Actions builds an ARM64 debug APK from `AndroidTest/` and packages the extracted original vehicle meshes. The workflow verifies that the APK exists, includes `lib/arm64-v8a/libspeedworld.so`, exports `ANativeActivity_onCreate` and `android_main`, and passes APK signature verification.
 
-The standalone NDK APK proves the native Android C++ packaging and deployment path; it does not package Unreal Engine or replace the eventual Unreal build.
+A passing CI build confirms compilation, packaging and signature checks. It does **not** replace testing on a physical phone, nor does it prove the renderer's frame rate or stability on a particular device.
 
-## Graphics and performance strategy
+The debug signing key is cached by the workflow so new builds from this pipeline can be installed as updates over the previous build. Artifacts are retained for 14 days.
 
-Target ARM64 Android devices first. Build quality through real geometry, material maps, normal/detail maps, controlled specular/emissive response, distance fog, sensible LODs and texture streaming. Screen-space bloom, true volumetric fog and advanced post-processing need an explicit render-target pipeline and should be profiled on the target phone.
+## Development strategy
 
-Package size is not a performance target by itself. Additional megabytes should come from useful models, textures, audio or levels, not filler files. The scene should scale its draw distance, geometry density, texture resolution and effects to device capability.
+Keep the original v12 HTML intact as the behavioural reference. Port each system into native C++ modules, preserve the original models and world rules where possible, and profile the result on real ARM64 Android hardware. Improve visual fidelity using real source textures, material maps, model LODs, chunk culling/streaming and device-scaled post-processing—not artificial APK size inflation.
