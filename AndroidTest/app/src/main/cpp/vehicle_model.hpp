@@ -1,6 +1,7 @@
 // Native loader for the original SPEEDWORLD v12 vehicle geometry.
 #include <android/asset_manager.h>
 #include <cstring>
+#include <cstdio>
 
 namespace sw {
 inline bool readVehicleAsset(AAssetManager* manager,const char* assetName,NativeVehicleMesh& target) {
